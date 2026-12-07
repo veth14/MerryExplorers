@@ -47,7 +47,7 @@ type AdminSummary = {
   ticketSeq?: number;
 };
 
-type FilterTab = "pending_verification" | "verified" | "adv3_free" | "all" | "archived";
+type FilterTab = "pending_verification" | "verified" | "checked_in" | "adv3_free" | "all" | "archived";
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   pending_verification: { label: "⏳ Pending Review", cls: "bg-amber-50 text-amber-800 border-amber-300" },
@@ -119,11 +119,79 @@ export default function AdminEventPassesPage() {
     summary: AdminSummary;
     orders: ChristmasPassOrder[];
     enrolledFamilies?: EnrolledFamilyOption[];
-  }>("/api/christmas-passes?scope=admin", swrFetcher, SWR_ADMIN_CONFIG);
+  }>("/api/christmas-passes?scope=admin", swrFetcher, {
+    ...SWR_ADMIN_CONFIG,
+    refreshInterval: tab === "checked_in" ? 10_000 : 0,
+  });
 
   const summary = data?.summary;
   const orders = useMemo(() => data?.orders ?? [], [data?.orders]);
   const enrolledFamilies = useMemo(() => data?.enrolledFamilies ?? [], [data?.enrolledFamilies]);
+
+  const checkedInRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders
+      .filter((order) => order.status === "verified")
+      .flatMap((order) => order.attendees
+        .filter((attendee) => attendee.checkedIn)
+        .map((attendee) => ({ order, attendee })))
+      .filter(({ order, attendee }) => {
+        if (!q) return true;
+        return [
+          attendee.fullName,
+          attendee.ticketNumber,
+          attendee.role,
+          attendee.checkedInBy,
+          order.orderCode,
+          order.buyerEmail,
+          order.buyerContactNumber,
+          order.referenceNumber,
+        ].filter(Boolean).join(" ").toLowerCase().includes(q);
+      })
+      .sort((a, b) => new Date(b.attendee.checkedInAt || 0).getTime() - new Date(a.attendee.checkedInAt || 0).getTime());
+  }, [orders, search]);
+
+  const checkInAnalytics = useMemo(() => {
+    const verifiedAttendees = orders
+      .filter((order) => order.status === "verified")
+      .flatMap((order) => order.attendees.map((attendee) => ({ order, attendee })));
+    const checkedRows = verifiedAttendees.filter(({ attendee }) => attendee.checkedIn);
+    const hourly = new Map<string, { label: string; count: number; firstAt: number }>();
+
+    for (const { attendee } of checkedRows) {
+      if (!attendee.checkedInAt) continue;
+      const timestamp = new Date(attendee.checkedInAt).getTime();
+      if (Number.isNaN(timestamp)) continue;
+      const label = new Intl.DateTimeFormat("en-PH", {
+        hour: "numeric",
+        hour12: true,
+        timeZone: "Asia/Manila",
+      }).format(timestamp);
+      const bucket = hourly.get(label);
+      if (bucket) {
+        bucket.count += 1;
+        bucket.firstAt = Math.min(bucket.firstAt, timestamp);
+      } else {
+        hourly.set(label, { label, count: 1, firstAt: timestamp });
+      }
+    }
+
+    const hourlyScans = Array.from(hourly.values()).sort((a, b) => a.firstAt - b.firstAt);
+    const latestScan = checkedRows
+      .map(({ attendee }) => attendee.checkedInAt ? new Date(attendee.checkedInAt).getTime() : 0)
+      .filter((timestamp) => Number.isFinite(timestamp) && timestamp > 0)
+      .sort((a, b) => b - a)[0];
+
+    return {
+      total: checkedRows.length,
+      verifiedTotal: verifiedAttendees.length,
+      paid: checkedRows.filter(({ order }) => !isComplimentaryPass(order)).length,
+      complimentary: checkedRows.filter(({ order }) => isComplimentaryPass(order)).length,
+      rate: verifiedAttendees.length ? Math.round((checkedRows.length / verifiedAttendees.length) * 100) : 0,
+      latestScan: latestScan ? fmtDateTime(new Date(latestScan)) : "—",
+      hourlyScans,
+    };
+  }, [orders]);
 
   async function authedFetch(url: string, init: RequestInit) {
     if (!user) throw new Error("Your session has expired. Please sign in again.");
@@ -275,6 +343,9 @@ export default function AdminEventPassesPage() {
     return {
       pending_verification: orders.filter((o) => o.status === "pending_verification").length,
       verified: orders.filter((o) => o.status === "verified").length,
+      checked_in: orders
+        .filter((o) => o.status === "verified")
+        .reduce((total, order) => total + order.attendees.filter((attendee) => attendee.checkedIn).length, 0),
       adv3_free: orders.filter((o) => o.status === "verified" && isComplimentaryPass(o)).length,
       all: orders.length,
       archived: orders.filter((o) => o.status === "rejected" || o.status === "voided").length,
@@ -287,6 +358,7 @@ export default function AdminEventPassesPage() {
       const isFree = isComplimentaryPass(o);
       if (tab === "pending_verification" && o.status !== "pending_verification") return false;
       if (tab === "verified" && o.status !== "verified") return false;
+      if (tab === "checked_in" && !(o.status === "verified" && o.attendees.some((attendee) => attendee.checkedIn))) return false;
       if (tab === "adv3_free" && !(o.status === "verified" && isFree)) return false;
       if (tab === "archived" && o.status !== "rejected" && o.status !== "voided") return false;
       if (!q) return true;
@@ -503,6 +575,7 @@ export default function AdminEventPassesPage() {
               [
                 { id: "pending_verification", label: `Pending Review (${counts.pending_verification})` },
                 { id: "verified", label: `All Verified (${counts.verified})` },
+                { id: "checked_in", label: `✅ Checked In (${counts.checked_in})` },
                 { id: "adv3_free", label: `🎁 Complimentary (${counts.adv3_free})` },
                 { id: "all", label: `All Orders (${counts.all})` },
                 { id: "archived", label: `Rejected / Voided (${counts.archived})` },
@@ -523,15 +596,78 @@ export default function AdminEventPassesPage() {
             ))}
           </div>
 
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search Ticket #, Name, Email, Order Code, Ref #"
-            className="w-full md:w-80 rounded-xl border border-[#cbd5e1] bg-[#f8faff] px-3.5 py-2 text-[13px] font-medium text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white"
-          />
+          <div className="flex items-center gap-2 w-full md:w-auto">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search Ticket #, Name, Email, Order Code, Ref #"
+              className="w-full md:w-80 rounded-xl border border-[#cbd5e1] bg-[#f8faff] px-3.5 py-2 text-[13px] font-medium text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white"
+            />
+            {tab === "checked_in" && (
+              <button
+                type="button"
+                onClick={() => mutate()}
+                className="shrink-0 rounded-xl border border-[#cbd5e1] bg-white px-3.5 py-2 text-[12px] font-bold text-[#0033A0] hover:bg-[#eef4ff]"
+              >
+                ↻ Refresh
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {tab === "checked_in" && (
+        <section className="space-y-3" aria-label="Event check-in analytics">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Guests Scanned</p>
+              <p className="mt-1 text-[24px] font-black text-[#0050d5]">{checkInAnalytics.total}<span className="text-[14px] font-bold text-[#94a3b8]"> / {checkInAnalytics.verifiedTotal}</span></p>
+              <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">Verified tickets checked in</p>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Attendance Rate</p>
+              <p className="mt-1 text-[24px] font-black text-emerald-700">{checkInAnalytics.rate}%</p>
+              <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">Of verified tickets</p>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Paid · Complimentary</p>
+              <p className="mt-1 text-[24px] font-black text-[#002f76]">{checkInAnalytics.paid}<span className="text-[14px] font-bold text-[#94a3b8]"> · </span><span className="text-indigo-700">{checkInAnalytics.complimentary}</span></p>
+              <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">Scanned guests by pass type</p>
+            </div>
+            <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Latest Scan</p>
+              <p className="mt-1 text-[17px] font-black text-[#002f76]">{checkInAnalytics.latestScan}</p>
+              <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">Philippine time</p>
+            </div>
+          </div>
+
+          {checkInAnalytics.hourlyScans.length > 0 && (
+            <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h2 className="text-[13px] font-extrabold text-[#002f76]">Arrival activity</h2>
+                  <p className="text-[11px] text-[#64748b]">Scans grouped by hour · Philippine time</p>
+                </div>
+                <span className="text-[11px] font-bold text-[#64748b]">{checkInAnalytics.hourlyScans.length} active hour{checkInAnalytics.hourlyScans.length === 1 ? "" : "s"}</span>
+              </div>
+              <div className="flex items-end gap-2 min-h-24 overflow-x-auto pb-1">
+                {checkInAnalytics.hourlyScans.map((hour) => {
+                  const maxCount = Math.max(...checkInAnalytics.hourlyScans.map((entry) => entry.count));
+                  const height = Math.max(12, Math.round((hour.count / maxCount) * 64));
+                  return (
+                    <div key={hour.label} className="min-w-12 flex flex-col items-center gap-1.5" title={`${hour.label}: ${hour.count} scan${hour.count === 1 ? "" : "s"}`}>
+                      <span className="text-[10px] font-extrabold text-[#002f76]">{hour.count}</span>
+                      <div className="w-7 rounded-t-md bg-gradient-to-t from-[#0050d5] to-[#49a3ff]" style={{ height }} />
+                      <span className="text-[10px] font-semibold text-[#64748b] whitespace-nowrap">{hour.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Orders Table */}
       <div className="rounded-2xl bg-white border border-[#dde6f5] shadow-xs overflow-hidden">
@@ -539,6 +675,51 @@ export default function AdminEventPassesPage() {
           <div className="p-10 text-center text-[13.5px] font-semibold text-[#64748b]">
             Loading Christmas Party pass orders…
           </div>
+        ) : tab === "checked_in" ? (
+          checkedInRows.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <div className="text-3xl">🎟️</div>
+              <p className="text-[14px] font-bold text-[#334155]">No scanned tickets match this view.</p>
+              <p className="text-[12.5px] text-[#64748b]">Scanned guests will appear here as soon as their tickets are checked in.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[13px]">
+                <thead>
+                  <tr className="bg-[#f8faff] border-b border-[#e2eaf8] text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                    <th className="px-4 py-3">Ticket</th>
+                    <th className="px-4 py-3">Attendee</th>
+                    <th className="px-4 py-3">Scanned At</th>
+                    <th className="px-4 py-3">Scanned By</th>
+                    <th className="px-4 py-3">Order / Pass</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f1f5f9]">
+                  {checkedInRows.map(({ order, attendee }) => (
+                    <tr key={attendee.id} className="hover:bg-[#f8faff] transition-colors">
+                      <td className="px-4 py-3.5">
+                        <span className="font-mono text-[11px] font-black bg-[#0033A0] text-[#ffd84d] px-2 py-1 rounded-md">{attendee.ticketNumber || "—"}</span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-extrabold text-[#0f172a]">{attendee.fullName}</p>
+                        <p className="text-[11px] text-[#64748b]">{attendee.role === "student" ? "🎓 Student" : attendee.role === "guardian" ? "👨‍👩‍👧 Guardian" : "Adult Guest"}</p>
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-emerald-800">{fmtDateTime(attendee.checkedInAt)}</td>
+                      <td className="px-4 py-3.5 text-[#475569]">{attendee.checkedInBy || "—"}</td>
+                      <td className="px-4 py-3.5">
+                        <p className="font-mono font-bold text-[#002f76]">{order.orderCode}</p>
+                        <p className="text-[11px] text-[#64748b]">{isComplimentaryPass(order) ? "Complimentary" : `Paid · ₱${Number(order.unitPrice).toLocaleString("en-PH")}`}</p>
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <button type="button" onClick={() => openOrderModal(order)} className="rounded-xl bg-[#eef4ff] hover:bg-[#dbeafe] text-[#0033A0] px-3 py-1.5 text-[12px] font-bold cursor-pointer">Manage</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : filteredOrders.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <div className="text-3xl">🎟️</div>
