@@ -104,15 +104,8 @@ const TYPE_OPTIONS = [
 
 // ── CONFIG ─────────────────────────────────────────────────────
 // Adventure dates come from /api/renewal-settings (Curious Explorer is the master program).
-// The settings route auto-rolls the cycle when the next start date arrives:
-//   BEFORE: currentAdventure = 1, adventureStartDate = Adv 1 start, nextAdventureStart = Adv 2 start
-//   AFTER : currentAdventure = 2, adventureStartDate = Adv 2 start, nextAdventureStart = null
-// so this page reads all three fields. The fallback below is ONLY used when the settings have no dates
-// or could not be loaded (a red banner is shown in that case).
-const ADVENTURES_FALLBACK = {
-  current: { label: "Adventure 1", start: "2026-06-01", end: "2026-10-31" },
-  next: { label: "Adventure 2", start: "2026-11-01", end: "2027-03-31" },
-};
+// If settings are unavailable, the estimated fallback is anchored to today's Manila date
+// and the page shows a warning so staff know the dates need to be checked.
 
 const MASTER_PROGRAM = "Discovery Club: Curious Explorer";
 const ADVENTURE_PROGRAMS = new Set([
@@ -127,9 +120,6 @@ const ADVENTURE_PROGRAMS = new Set([
 // New-family registrations for the next Adventure open at the same time or later, so this date is the
 // cut-off: a registration made on/after it is for the NEXT Adventure.
 const RENEWAL_OPEN_LEAD_DAYS = 14;
-
-// The Renewals page links here with ?search=<name>. Those links are always about Adventure 2.
-const SEARCH_LINK_ADVENTURE = 2;
 
 // Tuition for the NEXT adventure, by program name (as stored in account.program)
 const NEXT_TUITION: Record<string, number> = {
@@ -374,16 +364,27 @@ function pickMaster(programs: any[]) {
 }
 
 function buildTimeline(programs: any[], today: string): Timeline {
-  const fb = ADVENTURES_FALLBACK;
   const fallback = (why: string): Timeline => ({
-    ADVENTURES: { current: { ...fb.current }, next: { ...fb.next }, past: [] },
+    ADVENTURES: {
+      current: {
+        label: "Current adventure (estimated)",
+        start: today,
+        end: addDaysIso(addMonthsIso(today, ADVENTURE_DURATION_MONTHS), -1),
+      },
+      next: {
+        label: "Upcoming adventure (estimated)",
+        start: addMonthsIso(today, ADVENTURE_DURATION_MONTHS),
+        end: addDaysIso(addMonthsIso(today, ADVENTURE_DURATION_MONTHS * 2), -1),
+      },
+      past: [],
+    },
     advNumbers: { current: 1, next: 2 },
     curNum: 1,
-    curStart: fb.current.start,
+    curStart: today,
     curStartKnown: false,
-    nextStart: fb.next.start,
+    nextStart: null,
     curOpen: null,
-    nextOpen: addDaysIso(fb.next.start, -RENEWAL_OPEN_LEAD_DAYS),
+    nextOpen: null,
     fromSettings: false,
     issues: [why],
   });
@@ -392,8 +393,8 @@ function buildTimeline(programs: any[], today: string): Timeline {
   if (!m) {
     return fallback(
       programs.length
-        ? "Renewal Settings has no Adventure dates saved yet (Curious Explorer → “Adv N Started” / “Adv N Starts”). Built-in fallback dates are being used."
-        : "Renewal Settings could not be loaded. Built-in fallback dates are being used."
+        ? "Renewal Settings has no Adventure dates saved yet (Curious Explorer → “Adv N Started” / “Adv N Starts”). Estimated dates based on today are being used."
+        : "Renewal Settings could not be loaded. Estimated dates based on today are being used."
     );
   }
 
@@ -991,7 +992,7 @@ function AdminPaymentsPageInner() {
   // everything that is not coming from the renewal settings or the Renewals records (shown in the red banner)
   const dateIssues = useMemo(() => {
     const out = [...tl.issues];
-    if (renewalsFeed === "failed") out.push("The Renewals records could not be loaded (/api/renewals), so some Adventure 2 registrations may be showing under the wrong tab.");
+    if (renewalsFeed === "failed") out.push("The Renewals records could not be loaded (/api/renewals), so some upcoming Adventure registrations may be showing under the wrong tab.");
     if (renewalsFeed === "empty") out.push("The Renewals records came back empty. Registrations are being sorted by their dates and renewal markers only.");
     return out;
   }, [tl, renewalsFeed]);
@@ -1002,13 +1003,16 @@ function AdminPaymentsPageInner() {
     prevCurNum.current = tl.curNum;
   }, [tl.curNum]);
 
-  // apply ?search= and open the Adventure 2 tab (the "Current" tab once Adventure 2 has started)
+  // Apply ?search= and open the adventure tab requested by the Renewals page.
   useEffect(() => {
     if (loading || urlSearch === null || searchApplied.current) return;
     searchApplied.current = true;
     setSearch(urlSearch);
-    setView(tabOfNum(SEARCH_LINK_ADVENTURE, tl.curNum));
-  }, [loading, urlSearch, tl.curNum]);
+    const requestedAdventure = Number(searchParams.get("adventure"));
+    if (Number.isInteger(requestedAdventure) && requestedAdventure > 0) {
+      setView(tabOfNum(requestedAdventure, tl.curNum));
+    }
+  }, [loading, urlSearch, tl.curNum, searchParams]);
 
   // which Adventure a payment shown in the details modal belongs to
   function advNumOfDetail(d: DetailItem): number | null {

@@ -469,7 +469,7 @@ export function ExplorerDetailModal({
                         <span style={{ fontSize: "18px" }}>{upcomingMeta?.emoji || "⭐"}</span>
                         <div>
                           <div style={{ fontWeight: "900", fontSize: "14px", color: upcomingMeta?.color || "#002f76" }}>
-                            {upcomingAdventure.adventureNumber ? `Adv ${upcomingAdventure.adventureNumber} · ` : "Adv 2 · "}
+                            {upcomingAdventure.adventureNumber ? `Adv ${upcomingAdventure.adventureNumber} · ` : ""}
                             {upcomingMeta?.label || upcomingAdventure.programName}
                           </div>
                           {upcomingAdventure.classTime && (

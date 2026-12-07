@@ -1187,7 +1187,7 @@ export default function RenewalsPage() {
                           <div className="flex items-center justify-end gap-1.5">
                             {r.isVerified ? (
                               <a
-                                href={`/admin/payments?search=${encodeURIComponent(r.childName)}`}
+                                href={`/admin/payments?search=${encodeURIComponent(r.childName)}${currentPeriodConfig.targetAdv ? `&adventure=${currentPeriodConfig.targetAdv}` : ""}`}
                                 title={`Payment verified${r.approvedAt ? ` on ${new Date(r.approvedAt).toLocaleDateString()}` : ""}`}
                                 className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11.5px] font-bold shadow-sm inline-flex items-center gap-1 transition-colors"
                               >
@@ -1195,7 +1195,7 @@ export default function RenewalsPage() {
                               </a>
                             ) : r.renewalStatus === "confirmed" || r.paymentStatus === "fully_paid" || r.amountPaid > 0 ? (
                               <a
-                                href={`/admin/payments?search=${encodeURIComponent(r.childName)}`}
+                                href={`/admin/payments?search=${encodeURIComponent(r.childName)}${currentPeriodConfig.targetAdv ? `&adventure=${currentPeriodConfig.targetAdv}` : ""}`}
                                 className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[11.5px] font-bold shadow-sm inline-flex items-center gap-1 transition-colors"
                               >
                                 ✓ Verify Payment
@@ -1208,6 +1208,7 @@ export default function RenewalsPage() {
                                     regId: r.registrationId,
                                     childName: r.childName,
                                     parentName: r.parentName,
+                                    ...(currentPeriodConfig.targetAdv ? { adventure: String(currentPeriodConfig.targetAdv) } : {}),
                                     ...(r.expectedDownpayment ? { amount: String(r.expectedDownpayment) } : {}),
                                   });
                                   router.push(`/admin/payments?${params.toString()}`);
