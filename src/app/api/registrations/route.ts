@@ -47,7 +47,7 @@ export async function GET(request: Request) {
             paymentMethod: 1, paymentType: 1, amountDue: 1, amountPaid: 1,
             balancePayments: 1,
             creditBalance: 1, previousAdventureBalance: 1, referenceNumber: 1,
-            receiptUrl: 1, signatureUrl: 1, photoConsent: 1,
+            receiptUrl: 1, receiptUrls: 1, receiptEntries: 1, processingFee: 1, signatureUrl: 1, photoConsent: 1,
             uniformOrdered: 1, welcomeKitOrdered: 1, isPioneer: 1,
             customRate: 1, isNewFamily: 1, familyTypeOverride: 1, customDueDate: 1,
             reservedUntil: 1, paymentDeadline: 1, approvedAt: 1, approvedBy: 1,
@@ -165,6 +165,8 @@ export async function POST(request: Request) {
       emergencyContact,
       paymentMethod,
       receiptBase64,
+      receiptBase64List,
+      receiptEntries,
       photoConsent,
       signatureBase64,
       uniformOrdered,
@@ -173,6 +175,7 @@ export async function POST(request: Request) {
       paymentType,
       amountDue,
       amountPaid,
+      processingFee,
       creditBalance,
       referenceNumber,
       leadId, // NEW — sent by the register page after the Details step
@@ -184,6 +187,7 @@ export async function POST(request: Request) {
       paidOn,
       paymentDate,
       allowDuplicate,
+      notes: staffNotes,
       submittedAt: clientSubmittedAt,
     } = data;
 
@@ -195,14 +199,36 @@ export async function POST(request: Request) {
       const auth = await requireAdmin(request);
       if ("response" in auth) return auth.response;
     }
-    if (!program || !classTime || (!parentInfo?.email && !isManualAdminEntry) || !parentInfo?.name || !childInfo?.firstName || (!isAdminEncoded && program !== "brave-explorer" && !signatureBase64)) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    const missingBaseFields: string[] = [];
+    if (!program) missingBaseFields.push("Program");
+    if (!classTime) missingBaseFields.push("Class / session");
+    if (!parentInfo?.email && !isManualAdminEntry) missingBaseFields.push("Parent email");
+    if (!parentInfo?.name) missingBaseFields.push("Parent / Guardian full name");
+    if (!childInfo?.firstName) missingBaseFields.push("Child first name");
+    if (!isAdminEncoded && program !== "brave-explorer" && !signatureBase64) missingBaseFields.push("Parent signature");
+    if (missingBaseFields.length > 0) {
+      return NextResponse.json(
+        { error: `Missing required fields: ${missingBaseFields.join(", ")}`, missingFields: missingBaseFields },
+        { status: 400 }
+      );
     }
     if (isManualAdminEntry && data.manualFormsReceived !== true) {
       return NextResponse.json({ error: "Confirm that the signed registration and consent forms have been received." }, { status: 400 });
     }
-    if (isManualAdminEntry && (!parentInfo?.phone || !childInfo?.lastName || !childInfo?.dateOfBirth || !childInfo?.gender || !emergencyContact?.name || !emergencyContact?.phone)) {
-      return NextResponse.json({ error: "Parent phone, child details, and emergency contact are required for a manual registration." }, { status: 400 });
+    if (isManualAdminEntry) {
+      const missingManualFields: string[] = [];
+      if (!parentInfo?.phone) missingManualFields.push("Phone number");
+      if (!childInfo?.lastName) missingManualFields.push("Child last name");
+      if (!childInfo?.dateOfBirth) missingManualFields.push("Date of birth");
+      if (!childInfo?.gender) missingManualFields.push("Gender");
+      if (!emergencyContact?.name) missingManualFields.push("Emergency contact name");
+      if (!emergencyContact?.phone) missingManualFields.push("Emergency contact phone");
+      if (missingManualFields.length > 0) {
+        return NextResponse.json(
+          { error: `Missing required fields: ${missingManualFields.join(", ")}`, missingFields: missingManualFields },
+          { status: 400 }
+        );
+      }
     }
     if (isManualAdminEntry && parentInfo?.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(parentInfo.email).trim())) {
       return NextResponse.json({ error: "Enter a valid email address or leave it blank." }, { status: 400 });
@@ -210,8 +236,12 @@ export async function POST(request: Request) {
     if (isManualAdminEntry) {
       const manualAmount = Number(amountPaid) || 0;
       const manualTotal = Number(amountDue) || 0;
+      const manualProcessingFee = Number(processingFee) || 0;
       if (!Number.isFinite(manualTotal) || manualTotal <= 0 || manualAmount < 0 || manualAmount > manualTotal) {
         return NextResponse.json({ error: "The recorded payment must be between zero and the registration total." }, { status: 400 });
+      }
+      if (!Number.isFinite(manualProcessingFee) || manualProcessingFee < 0 || manualProcessingFee > 10_000) {
+        return NextResponse.json({ error: "Processing fee must be between ₱0 and ₱10,000." }, { status: 400 });
       }
       if (manualAmount > 0 && (!paymentMethod || !paymentDate || (paymentMethod !== "Cash" && !String(referenceNumber || "").trim()))) {
         return NextResponse.json({ error: "Payment method and date are required, and electronic payments need a reference number." }, { status: 400 });
@@ -236,15 +266,69 @@ export async function POST(request: Request) {
     }
 
     const submittedPromoCode = String(promoCode || "").trim().replace(/^[“"']+|[”"':]+$/g, "");
-    if (submittedPromoCode.toUpperCase() === "A1RENEWAL2026" && Date.now() > new Date("2026-10-16T13:00:00+08:00").getTime()) {
+    if (!isAdminEncoded && submittedPromoCode.toUpperCase() === "A1RENEWAL2026" && Date.now() > new Date("2026-10-16T13:00:00+08:00").getTime()) {
       return NextResponse.json({
         error: "A1RENEWAL2026 expired on October 16, 2026 at 1:00 PM (Manila time). If you already registered, open your existing payment page to renew your reservation for 24 hours if a slot is available.",
       }, { status: 410 });
     }
 
-    // Payment receipt upload has been moved to the second step of the flow.
-    let receiptUrl = "";
-    let receiptPublicId = "";
+    // Upload optional manual-entry receipt picture(s) (up to 2)
+    const rawReceiptInputs: string[] = [];
+    if (isManualAdminEntry) {
+      if (Array.isArray(receiptBase64List)) {
+        for (const item of receiptBase64List) {
+          if (typeof item === "string" && item.trim()) rawReceiptInputs.push(item.trim());
+        }
+      } else if (typeof receiptBase64 === "string" && receiptBase64.trim()) {
+        rawReceiptInputs.push(receiptBase64.trim());
+      }
+      if (rawReceiptInputs.length > 2) {
+        return NextResponse.json({ error: "You can attach at most 2 payment receipts." }, { status: 400 });
+      }
+      for (const img of rawReceiptInputs) {
+        if (!/^data:image\//i.test(img) || img.length > 2_500_000) {
+          return NextResponse.json({ error: "Each payment receipt must be a valid image under 2 MB." }, { status: 400 });
+        }
+      }
+    }
+
+    const uploadedReceipts: Array<{ url: string; publicId: string }> = [];
+    if (rawReceiptInputs.length > 0) {
+      try {
+        const uploads = await Promise.all(
+          rawReceiptInputs.map((img) =>
+            cloudinary.uploader.upload(img, {
+              folder: "merry_explorers_receipts",
+              resource_type: "image",
+            })
+          )
+        );
+        for (const uploaded of uploads) {
+          uploadedReceipts.push({ url: uploaded.secure_url, publicId: uploaded.public_id });
+        }
+      } catch (err: any) {
+        console.error("[registrations POST] Cloudinary receipt upload failed:", err);
+        return NextResponse.json({ error: "Failed to upload payment receipt image(s). Please try again." }, { status: 500 });
+      }
+    }
+
+    const normalizedReceiptEntries =
+      isManualAdminEntry && uploadedReceipts.length > 0
+        ? uploadedReceipts.map((uploaded, index) => {
+            const rawEntry = Array.isArray(receiptEntries) ? receiptEntries[index] : null;
+            return {
+              url: uploaded.url,
+              publicId: uploaded.publicId,
+              method: rawEntry?.method ? String(rawEntry.method) : String(paymentMethod || ""),
+              amount: typeof rawEntry?.amount === "number" && rawEntry.amount > 0 ? rawEntry.amount : null,
+              referenceNumber: rawEntry?.referenceNumber ? String(rawEntry.referenceNumber).trim() : "",
+              paymentDate: rawEntry?.paymentDate ? String(rawEntry.paymentDate) : null,
+            };
+          })
+        : [];
+
+    const receiptUrl = uploadedReceipts[0]?.url || "";
+    const receiptPublicId = uploadedReceipts[0]?.publicId || "";
 
     // Upload signature to Cloudinary
     let signatureUrl = "";
@@ -299,7 +383,7 @@ export async function POST(request: Request) {
       ? adventureSetting.nextAdventureStart
       : (adventureSetting ? getRegistrationAdventureStartDate(program, adventureSettings) : null);
     const autoCloseDays = Number(adventureSetting?.registrationAutoCloseDays ?? 7);
-    if (!isRenewal && adventureSetting?.registrationOpen !== false && adventureStartDate && autoCloseDays > 0) {
+    if (!isAdminEncoded && !isRenewal && adventureSetting?.registrationOpen !== false && adventureStartDate && autoCloseDays > 0) {
       const closesAt = new Date(`${adventureStartDate.slice(0, 10)}T00:00:00+08:00`).getTime() + autoCloseDays * 86400000;
       if (Date.now() >= closesAt) {
         return NextResponse.json({ error: `Registration for Adventure ${adventureNumber} has closed.` }, { status: 409 });
@@ -326,16 +410,16 @@ export async function POST(request: Request) {
       programConfig[progId] = { classes };
     }
 
-    // Check if the specific class or program is closed by admin
-    if (adventureSetting?.registrationOpen === false) {
+    // Check if the specific class or program is closed by admin (admins can bypass for manual entries)
+    if (!isAdminEncoded && adventureSetting?.registrationOpen === false) {
       return NextResponse.json({ error: `Registration for this program is currently closed.` }, { status: 409 });
     }
-    if (Array.isArray((adventureSetting as any)?.closedClasses) && (adventureSetting as any).closedClasses.includes(classTime)) {
+    if (!isAdminEncoded && Array.isArray((adventureSetting as any)?.closedClasses) && (adventureSetting as any).closedClasses.includes(classTime)) {
       return NextResponse.json({ error: `Sorry, registration for ${classTime} is currently closed.` }, { status: 409 });
     }
 
     const maxSlots = programConfig[program]?.classes[classTime];
-    if (maxSlots !== undefined) {
+    if (!isAdminEncoded && maxSlots !== undefined) {
       const now = new Date();
       const takenSlots = await countUniqueActiveRegistrationSlots(
         db.collection("student_registrations"),
@@ -456,10 +540,18 @@ export async function POST(request: Request) {
       paymentType: isScholar ? "full" : (paymentType || "downpayment"),
       amountDue: isScholar ? 0 : (amountDue || 0),
       amountPaid: isScholar ? 0 : (amountPaid || 0),
+      processingFee: isManualAdminEntry && Number(processingFee) > 0 ? Number(processingFee) : 0,
       creditBalance: creditBalance || 0,
       referenceNumber: isScholar ? "SCHOLAR-A1JesusLovesMe2026" : (referenceNumber || ""),
-      receiptUrl: "", // Uploaded in next step
-      receiptPublicId: "", // Uploaded in next step
+      receiptUrl,
+      receiptPublicId,
+      ...(uploadedReceipts.length > 0
+        ? {
+            receiptUrls: uploadedReceipts.map((r) => r.url),
+            receiptPublicIds: uploadedReceipts.map((r) => r.publicId),
+          }
+        : {}),
+      ...(normalizedReceiptEntries.length > 0 ? { receiptEntries: normalizedReceiptEntries } : {}),
       signatureUrl,
       signaturePublicId,
       photoConsent,
@@ -477,6 +569,8 @@ export async function POST(request: Request) {
         ? "Special Rate (Promo code: TRAILBLAZER2CREATIVE — Trailblazer slot at Creative Explorer Pioneer Price ₱4,820)"
         : isDownpaymentDeferred
         ? `Priority Renewal for Adventure ${adventureNumber ?? 3} (Slot reserved — Downpayment collection starts ${new Date(downpaymentStartDate).toLocaleDateString("en-PH")})`
+        : isManualAdminEntry && typeof staffNotes === "string"
+        ? staffNotes.trim()
         : "",
       submittedAt: (() => {
         const raw = paidOn || paymentDate || clientSubmittedAt;

@@ -246,6 +246,17 @@ export async function DELETE(
         const publicIdsToCheck: string[] = [];
         const regReceiptPid = registration.receiptPublicId || extractCloudinaryPublicId(registration.receiptUrl);
         if (regReceiptPid) publicIdsToCheck.push(regReceiptPid);
+        if (Array.isArray(registration.receiptPublicIds)) {
+          for (const pid of registration.receiptPublicIds) {
+            if (pid) publicIdsToCheck.push(String(pid));
+          }
+        }
+        if (Array.isArray(registration.receiptUrls)) {
+          for (const url of registration.receiptUrls) {
+            const pid = extractCloudinaryPublicId(url);
+            if (pid) publicIdsToCheck.push(pid);
+          }
+        }
 
         const regSigPid = registration.signaturePublicId || extractCloudinaryPublicId(registration.signatureUrl);
         if (regSigPid) publicIdsToCheck.push(regSigPid);
@@ -264,9 +275,11 @@ export async function DELETE(
             _id: { $ne: new ObjectId(id) },
             $or: [
               { receiptPublicId: pid },
+              { receiptPublicIds: pid },
               { signaturePublicId: pid },
               { "balancePayments.receiptPublicId": pid },
               { receiptUrl: { $regex: pid } },
+              { receiptUrls: { $regex: pid } },
               { signatureUrl: { $regex: pid } },
             ],
           });

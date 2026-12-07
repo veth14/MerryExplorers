@@ -9,11 +9,13 @@ export type ReceiptMethod = "gcash" | "bpi" | "mari-bank"; // same ids as PAYMEN
 export type ReceiptData = {
     reference: string;
     amount: number | null;
+    fee?: number | null;
+    grossAmount?: number | null;
     date: string | null; // "YYYY-MM-DD", exactly as printed on the receipt
     method: ReceiptMethod | null;
 };
 
-export const EMPTY_RECEIPT: ReceiptData = { reference: "", amount: null, date: null, method: null };
+export const EMPTY_RECEIPT: ReceiptData = { reference: "", amount: null, fee: null, grossAmount: null, date: null, method: null };
 
 // ───────────────────────── Reference number ─────────────────────────
 
@@ -134,9 +136,13 @@ export function parseReference(text: string): string {
 // ───────────────────────── Amount ─────────────────────────
 
 // Reads the amount that was actually sent. Receipts repeat the amount several times
-// (headline, "Amount", "Total Amount"), so every line votes and the "Total" lines count the most.
-// Fee lines are ignored.
-export function parseAmount(text: string): number | null {
+// (headline, "Amount", "Total Amount"), so every line votes and fee lines are isolated.
+// When an explicit fee is printed and Total = Amount + Fee, the net Amount is returned.
+export function parseAmountBreakdown(text: string): {
+    amount: number | null;
+    fee: number | null;
+    grossAmount: number | null;
+} {
     // 1,234.56 or 1234.56. Not when it is glued to another number ("2,/60.00" is a misread headline).
     const NUM = /(?<![\d,/.])(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)/g;
     const toNum = (m: RegExpMatchArray) => parseFloat(m[1].replace(/,/g, "") + "." + m[2]);
@@ -146,12 +152,32 @@ export function parseAmount(text: string): number | null {
         if (n > 0 && n < 1_000_000) votes.set(n, (votes.get(n) || 0) + weight);
     };
 
+    const detectedFees = new Set<number>();
+    const baseCandidates = new Set<number>();
+    const totalCandidates = new Set<number>();
+
+    const FEE_RE = /\b(?:fee|charge|convenience\s*fee|processing\s*fee|service\s*fee|transfer\s*fee|instapay\s*fee|pesonet\s*fee)\b/i;
+
     for (const line of text.split(/\r?\n/)) {
-        if (/\bfee\b/i.test(line) && !/total|amount/i.test(line)) continue;
+        const isTotalLine = /total\s*(?:amount|paid|sent|debit)?|^\s*total\b/i.test(line);
+        if (FEE_RE.test(line) && !isTotalLine) {
+            for (const m of line.matchAll(NUM)) {
+                const feeVal = toNum(m);
+                if (feeVal > 0 && feeVal <= 250) detectedFees.add(feeVal);
+            }
+            continue;
+        }
+
         let weight = 0;
-        if (/total\s*amount|^\s*total\b/i.test(line)) weight = 3; // "Total Amount", "Total Amount Sent", "Total"
-        else if (/amount|sent/i.test(line)) weight = 2; // "Amount", "Transfer Amount"
-        else if (/php|₱/i.test(line)) weight = 1; // the big headline amount
+        if (isTotalLine) {
+            weight = 3; // "Total Amount", "Total Amount Sent", "Total"
+            for (const m of line.matchAll(NUM)) totalCandidates.add(toNum(m));
+        } else if (/amount|sent/i.test(line)) {
+            weight = 2; // "Amount", "Transfer Amount"
+            for (const m of line.matchAll(NUM)) baseCandidates.add(toNum(m));
+        } else if (/php|₱/i.test(line)) {
+            weight = 1; // the big headline amount
+        }
         if (!weight) continue;
         for (const m of line.matchAll(NUM)) vote(toNum(m), weight);
     }
@@ -169,7 +195,30 @@ export function parseAmount(text: string): number | null {
             bestScore = score;
         }
     }
-    return best;
+
+    // Check whether a printed fee turns the top candidate ("Total") into gross = base + fee.
+    if (detectedFees.size > 0 && best !== null) {
+        for (const totalVal of [best, ...totalCandidates]) {
+            for (const feeVal of detectedFees) {
+                if (totalVal <= feeVal) continue;
+                const expectedNet = Math.round((totalVal - feeVal) * 100) / 100;
+                for (const baseVal of baseCandidates) {
+                    if (Math.abs(baseVal - expectedNet) < 0.05) {
+                        return { amount: baseVal, fee: feeVal, grossAmount: totalVal };
+                    }
+                }
+                if (totalCandidates.has(totalVal) && feeVal <= 100) {
+                    return { amount: expectedNet, fee: feeVal, grossAmount: totalVal };
+                }
+            }
+        }
+    }
+
+    return { amount: best, fee: null, grossAmount: best };
+}
+
+export function parseAmount(text: string): number | null {
+    return parseAmountBreakdown(text).amount;
 }
 
 // ───────────────────────── Date ─────────────────────────
@@ -235,9 +284,12 @@ export function guessMethod(text: string): ReceiptMethod | null {
 // ───────────────────────── Putting it together ─────────────────────────
 
 export function parseReceiptText(text: string, today: Date = new Date()): ReceiptData {
+    const parsedAmount = parseAmountBreakdown(text);
     return {
         reference: parseReference(text),
-        amount: parseAmount(text),
+        amount: parsedAmount.amount,
+        fee: parsedAmount.fee,
+        grossAmount: parsedAmount.grossAmount,
         date: parseDate(text, today),
         method: guessMethod(text),
     };
@@ -247,6 +299,8 @@ const hasEssentials = (r: ReceiptData) => !!r.reference && r.amount != null;
 const merge = (a: ReceiptData, b: ReceiptData): ReceiptData => ({
     reference: a.reference || b.reference,
     amount: a.amount ?? b.amount,
+    fee: a.fee ?? b.fee ?? null,
+    grossAmount: a.grossAmount ?? b.grossAmount ?? null,
     date: a.date ?? b.date,
     method: a.method ?? b.method,
 });

@@ -29,10 +29,19 @@ interface Registration {
   paymentType?: string;
   amountDue?: number;
   amountPaid?: number;
+  processingFee?: number;
   creditBalance?: number;
   previousAdventureBalance?: number;
   referenceNumber?: string;
   receiptUrl: string;
+  receiptUrls?: string[];
+  receiptEntries?: Array<{
+    url?: string;
+    method?: string;
+    amount?: number | null;
+    referenceNumber?: string;
+    paymentDate?: string | null;
+  }>;
   signatureUrl?: string;
   photoConsent?: string;
   uniformOrdered: boolean;
@@ -547,52 +556,98 @@ function DetailModal({
 
             {/* Receipt */}
             <SectionCard emoji="🧾" title="Payment Receipt">
-              {reg.receiptUrl ? (
-                <>
-                  <a href={reg.receiptUrl} target="_blank" rel="noreferrer" className="group relative my-3 block overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="relative aspect-[4/3] w-full">
-                      <Image src={reg.receiptUrl} alt="Receipt" fill className="object-contain" sizes="500px" />
+              {(() => {
+                const receiptGallery = Array.from(
+                  new Set(
+                    [
+                      ...(Array.isArray(reg.receiptUrls) ? reg.receiptUrls : []),
+                      reg.receiptUrl || "",
+                    ].filter(Boolean)
+                  )
+                );
+                if (receiptGallery.length === 0) {
+                  return (
+                    <div className="my-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 text-center space-y-2">
+                      <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 font-bold text-lg flex items-center justify-center mx-auto">
+                        🧾
+                      </div>
+                      <p className="text-[12.5px] font-bold text-slate-700">No payment receipt attached yet</p>
+                      <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
+                        Slot is held on reservation. You can attach a payment receipt photo received via Messenger or Viber.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowUploadReceipt(true)}
+                        className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-[#0033A0] hover:bg-[#002776] px-4 py-2 text-[12px] font-extrabold text-white shadow-sm transition-all cursor-pointer"
+                      >
+                        <span>📎</span>
+                        <span>Upload &amp; Record Receipt</span>
+                      </button>
                     </div>
-                    <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/20 transition-opacity rounded-xl">
-                      <span className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-[12px] font-bold text-[#002f76] shadow-lg">
-                        🔍 View Full Size
-                      </span>
+                  );
+                }
+                return (
+                  <>
+                    <div className={`my-3 grid gap-2.5 ${receiptGallery.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"}`}>
+                      {receiptGallery.map((url, idx) => (
+                        <a
+                          key={url}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="group relative block overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                        >
+                          {receiptGallery.length > 1 && (
+                            <span className="absolute left-2 top-2 z-10 rounded-full bg-slate-900/80 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                              Receipt {idx + 1}
+                            </span>
+                          )}
+                          <div className="relative aspect-[4/3] w-full">
+                            <Image src={url} alt={`Receipt ${idx + 1}`} fill className="object-contain" sizes="500px" />
+                          </div>
+                          <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 bg-black/20 transition-opacity rounded-xl">
+                            <span className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-[12px] font-bold text-[#002f76] shadow-lg">
+                              🔍 View Full Size
+                            </span>
+                          </div>
+                        </a>
+                      ))}
                     </div>
-                  </a>
-                  <InfoRow label="Payment Method" value={reg.paymentMethod?.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()) || "—"} />
-                  {reg.referenceNumber && (
-                    <InfoRow label="Reference No." value={reg.referenceNumber} highlight="blue" />
-                  )}
-                  <div className="pt-2 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setShowUploadReceipt(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition-colors shadow-2xs cursor-pointer"
-                    >
-                      <span>🔄</span>
-                      <span>Change / Re-upload Receipt</span>
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="my-2 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4 text-center space-y-2">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 font-bold text-lg flex items-center justify-center mx-auto">
-                    🧾
-                  </div>
-                  <p className="text-[12.5px] font-bold text-slate-700">No payment receipt attached yet</p>
-                  <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
-                    Slot is held on reservation. You can attach a payment receipt photo received via Messenger or Viber.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowUploadReceipt(true)}
-                    className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-[#0033A0] hover:bg-[#002776] px-4 py-2 text-[12px] font-extrabold text-white shadow-sm transition-all cursor-pointer"
-                  >
-                    <span>📎</span>
-                    <span>Upload &amp; Record Receipt</span>
-                  </button>
-                </div>
-              )}
+                    <InfoRow label="Payment Method" value={reg.paymentMethod?.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()) || "—"} />
+                    {reg.referenceNumber && (
+                      <InfoRow label="Reference No." value={reg.referenceNumber} highlight="blue" />
+                    )}
+                    {Array.isArray(reg.receiptEntries) && reg.receiptEntries.length > 1 && (
+                      <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 space-y-1">
+                        <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                          Split receipt breakdown ({reg.receiptEntries.length} receipts)
+                        </p>
+                        {reg.receiptEntries.map((entry, idx) => (
+                          <div key={idx} className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-700">
+                            <span className="font-bold">
+                              #{idx + 1} {entry.method || reg.paymentMethod}
+                              {entry.referenceNumber ? ` · Ref ${entry.referenceNumber}` : ""}
+                            </span>
+                            <span className="font-extrabold text-[#002f76]">
+                              {entry.amount != null ? `₱${Number(entry.amount).toLocaleString("en-PH")}` : "—"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="pt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setShowUploadReceipt(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition-colors shadow-2xs cursor-pointer"
+                      >
+                        <span>🔄</span>
+                        <span>Change / Re-upload Receipt</span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
             </SectionCard>
 
             {/* Payment details */}
@@ -619,6 +674,12 @@ function DetailModal({
                 value={totalPaid ? `₱${totalPaid.toLocaleString()}` : "—"} 
                 highlight={totalCost !== null && appliedToCurrentSession >= totalCost ? "green" : undefined} 
               />
+              {Number(reg.processingFee) > 0 && (
+                <InfoRow
+                  label="Processing Fee (Bank)"
+                  value={`₱${Number(reg.processingFee).toLocaleString()} (excluded from tuition)`}
+                />
+              )}
               {prevAdventureBal > 0 && (
                 <>
                   <InfoRow 
@@ -876,16 +937,17 @@ function DetailModal({
                       <p className="text-[11.5px] text-emerald-600 font-medium">Student is enrolled and active in class roster</p>
                     </div>
                   </div>
-                  {reg.receiptUrl && (
+                  {(reg.receiptUrls?.length ? reg.receiptUrls : reg.receiptUrl ? [reg.receiptUrl] : []).map((url, idx, all) => (
                     <a
-                      href={reg.receiptUrl}
+                      key={url}
+                      href={url}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-[11.5px] font-bold transition-all shadow-xs"
                     >
-                      View Receipt ↗
+                      {all.length > 1 ? `Receipt ${idx + 1} ↗` : "View Receipt ↗"}
                     </a>
-                  )}
+                  ))}
                 </div>
               )}
 
