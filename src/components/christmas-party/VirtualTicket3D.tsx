@@ -424,25 +424,6 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
           </a>
         )}
       </div>
-
-      <style jsx global>{`
-        @keyframes ticketFloat3d {
-          0%, 100% {
-            transform: rotateX(2deg) rotateY(-4deg) translateY(0px);
-          }
-          50% {
-            transform: rotateX(-2deg) rotateY(4deg) translateY(-5px);
-          }
-        }
-        .ticket-3d-float {
-          animation: ticketFloat3d 5.5s ease-in-out infinite;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .ticket-3d-float {
-            animation: none;
-          }
-        }
-      `}</style>
     </div>
   );
 }

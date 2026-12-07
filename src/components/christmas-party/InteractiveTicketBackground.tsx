@@ -423,67 +423,6 @@ export function InteractiveTicketBackground() {
 
       {/* Interactive Snowflakes, Stars, Bokeh & Tap-Burst Canvas */}
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" />
-
-      <style jsx>{`
-        @keyframes auroraFloatA {
-          0%, 100% {
-            border-radius: 48% 52% 62% 38% / 44% 56% 44% 56%;
-          }
-          50% {
-            border-radius: 62% 38% 46% 54% / 58% 42% 58% 42%;
-          }
-        }
-        @keyframes auroraFloatB {
-          0%, 100% {
-            border-radius: 56% 44% 40% 60% / 52% 38% 62% 48%;
-          }
-          50% {
-            border-radius: 40% 60% 56% 44% / 42% 58% 42% 58%;
-          }
-        }
-        @keyframes bulbPulse {
-          0%, 100% {
-            opacity: 1;
-          }
-          50% {
-            opacity: 0.42;
-          }
-        }
-        @keyframes ornamentSway {
-          0%, 100% {
-            transform: rotate(-3deg);
-          }
-          50% {
-            transform: rotate(3.5deg);
-          }
-        }
-        .aurora-drift-a {
-          animation: auroraFloatA 14s ease-in-out infinite;
-        }
-        .aurora-drift-b {
-          animation: auroraFloatB 17s ease-in-out infinite;
-        }
-        .festive-bulb {
-          animation: bulbPulse 2.6s ease-in-out infinite;
-        }
-        .ornament-sway {
-          transform-origin: top center;
-          animation: ornamentSway 5.5s ease-in-out infinite;
-        }
-        .ornament-sway-alt {
-          transform-origin: top center;
-          animation: ornamentSway 6.8s ease-in-out infinite reverse;
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .aurora-drift-a,
-          .aurora-drift-b,
-          .festive-bulb,
-          .ornament-sway,
-          .ornament-sway-alt {
-            animation: none;
-          }
-        }
-      `}</style>
     </div>
   );
 }
