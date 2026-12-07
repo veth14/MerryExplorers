@@ -65,6 +65,7 @@ export function TicketQrScannerModal({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
+  const resultTimerRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const hasResultRef = useRef(false);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
@@ -83,6 +84,22 @@ export function TicketQrScannerModal({
 
   useEffect(() => {
     hasResultRef.current = Boolean(result);
+    if (resultTimerRef.current) {
+      window.clearTimeout(resultTimerRef.current);
+      resultTimerRef.current = null;
+    }
+    if (result?.justCheckedIn) {
+      resultTimerRef.current = window.setTimeout(() => {
+        setResult((current) => current?.justCheckedIn ? null : current);
+        resultTimerRef.current = null;
+      }, 3000);
+    }
+    return () => {
+      if (resultTimerRef.current) {
+        window.clearTimeout(resultTimerRef.current);
+        resultTimerRef.current = null;
+      }
+    };
   }, [result]);
 
   const stopCamera = useCallback(() => {
@@ -446,10 +463,34 @@ export function TicketQrScannerModal({
                 </span>
               </div>
             )}
+
+            {result?.justCheckedIn && result.attendee && (
+              <div role="status" aria-live="assertive" className="absolute inset-0 z-20 flex items-center justify-center bg-emerald-950/90 p-4">
+                <div className="relative w-full max-w-sm rounded-3xl border-2 border-emerald-300 bg-white p-6 text-center shadow-2xl">
+                  <button
+                    type="button"
+                    aria-label="Dismiss check-in confirmation"
+                    onClick={() => setResult(null)}
+                    className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-lg font-bold text-slate-600 hover:bg-slate-200"
+                  >
+                    ×
+                  </button>
+                  <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-3xl text-emerald-700">✓</div>
+                  <p className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-700">Checked In</p>
+                  <h2 className="mt-1 text-2xl font-black leading-tight text-[#002f76]">{result.attendee.fullName}</h2>
+                  {result.attendee.ticketNumber && (
+                    <p className="mt-2 inline-flex rounded-lg bg-[#0033A0] px-3 py-1 font-mono text-sm font-black text-[#ffd84d]">
+                      {result.attendee.ticketNumber}
+                    </p>
+                  )}
+                  <p className="mt-3 text-xs font-semibold text-slate-500">Ready for the next guest in 3 seconds</p>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Scan Result Card */}
-          {result && (
+          {result && !result.justCheckedIn && (
             <div
               className={`rounded-2xl border-3 p-4 space-y-3 ${
                 result.verdict === "valid"
