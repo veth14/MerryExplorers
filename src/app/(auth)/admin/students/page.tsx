@@ -1905,9 +1905,8 @@ export default function AdminStudentsPage() {
                       <CurrentAdventureCell
                         student={group.currentAdventure}
                         startDate={
-                          // Only show a start date for real (non-synthesized) records.
-                          // Synthesized "Completed Adventure 1" stubs have no meaningful start date.
-                          group.currentAdventure?.classTime === "Completed Adventure 1"
+                          // Synthesized completed-adventure stubs do not have their own start date.
+                          group.currentAdventure?.classTime?.startsWith("Completed Adventure ")
                             ? undefined
                             : group.currentAdventure?.adventureStartDate
                         }
@@ -2122,7 +2121,7 @@ export default function AdminStudentsPage() {
                       <CurrentAdventureCell
                         student={group.currentAdventure}
                         startDate={
-                          group.currentAdventure?.classTime === "Completed Adventure 1"
+                          group.currentAdventure?.classTime?.startsWith("Completed Adventure ")
                             ? undefined
                             : group.currentAdventure?.adventureStartDate
                         }
