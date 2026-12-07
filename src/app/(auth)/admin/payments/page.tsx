@@ -1825,6 +1825,8 @@ function AdminPaymentsPageInner() {
   // ── Follow-up payment: paying off what's left on a registration that already has a payment ──
   const isFollowUp = form.type === "registration" && !!selectedReg && !!regCalc && !regCalc.isInitial;
   const needsPreviousAdventureBalance = !!selectedReg && !isFollowUp && advOf(selectedReg) >= 2;
+  const selectedAdventureForBalance = selectedReg ? advOf(selectedReg) : tl.curNum;
+  const selectedPreviousAdventureNumber = Math.max(1, selectedAdventureForBalance - 1);
   const followTerms = isFollowUp ? regCalc!.terms : null;
 
   // ── Interest rule: no interest is owed for a payment made before the first interest Monday ──
@@ -2310,6 +2312,8 @@ function AdminPaymentsPageInner() {
     const bd = calcBreakdown();
     const typeLabel = paymentTypeLabel(type, payment);
     const advThis = advNumOfDetail(d);
+    const adventureForBalance = advThis ?? tl.curNum;
+    const previousAdventureNumber = Math.max(1, adventureForBalance - 1);
     const lines = [
       "PAYMENT DETAILS",
       `Parent/Guardian: ${acc.fullName || "-"}`,
@@ -2331,12 +2335,12 @@ function AdminPaymentsPageInner() {
       `Verified paid to date: ${fmtCurrency(bd?.paidVerified)}`,
       ...(bd && (bd as any).paidToPrevious > 0
         ? [
-          `Deducted for Adventure ${(advThis || 2) - 1}: -${fmtCurrency((bd as any).paidToPrevious)} (cleared)`,
-          `Applied to Adventure ${advThis || 2}: ${fmtCurrency((bd as any).appliedToSession)}`,
+          `Deducted for Adventure ${previousAdventureNumber}: -${fmtCurrency((bd as any).paidToPrevious)} (cleared)`,
+          `Applied to Adventure ${adventureForBalance}: ${fmtCurrency((bd as any).appliedToSession)}`,
         ]
         : []),
       ...(bd?.sessionBalance != null
-        ? [`Adventure ${advThis || 2} session balance: ${fmtCurrency(bd.sessionBalance)}`]
+        ? [`Adventure ${adventureForBalance} session balance: ${fmtCurrency(bd.sessionBalance)}`]
         : []),
       ...(bd?.previousAdventureBalance && bd.previousAdventureBalance > 0
         ? [`Previous Adventure unpaid balance: ${fmtCurrency(bd.previousAdventureBalance)}`]
@@ -2416,6 +2420,8 @@ function AdminPaymentsPageInner() {
         }[status];
         const typeLabel = paymentTypeLabel(type, payment);
         const advThis = advNumOfDetail(detail);
+        const adventureForBalance = advThis ?? tl.curNum;
+        const previousAdventureNumber = Math.max(1, adventureForBalance - 1);
         const bd = calcBreakdown();
         const detailRegistration = type === "registration"
           ? allRegistrations.find((registration) => String(registration.id) === String(detail.uid))
@@ -2549,7 +2555,7 @@ function AdminPaymentsPageInner() {
                           paidOn: payment.submittedAt,
                           remainingBalance: remaining,
                           dueNote,
-                          adventureNumber: advThis || 2,
+                          adventureNumber: adventureForBalance,
                         });
                       }}
                       style={{ padding: "8px 12px", borderRadius: "10px", background: "#f0fdf4", color: "#15803d", fontSize: "12px", fontWeight: 800, border: "1px solid #bbf7d0", cursor: actioning ? "wait" : "pointer" }}
@@ -2636,7 +2642,7 @@ function AdminPaymentsPageInner() {
                             style={{ width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #fdba74", borderRadius: "8px", background: "white", color: "#334155", fontSize: "13px", fontWeight: 700 }}
                           />
                           <div style={{ marginTop: "5px", color: "#9a3412", fontSize: "11px" }}>
-                            Check the family&apos;s manual Adventure 1 record. This amount stays separate from the Adventure {advThis} payment.
+                            Check the family&apos;s manual Adventure {previousAdventureNumber} record. This amount stays separate from the Adventure {adventureForBalance} payment.
                           </div>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginTop: "8px" }}>
                             <span style={{ color: approvalPreviousBalanceSaved ? "#15803d" : "#9a3412", fontSize: "11px", fontWeight: 800 }}>
@@ -2677,12 +2683,12 @@ function AdminPaymentsPageInner() {
                   <div style={{ marginTop: "12px", padding: "12px 14px", borderRadius: "12px", background: "#fff7ed", border: "1px solid #fed7aa", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                     <div style={{ flex: "1 1 300px" }}>
                       <div style={{ fontSize: "12px", fontWeight: 800, color: "#9a3412", display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span>🧾 Previous Adventure Unpaid Balance (Adventure {(advThis ?? 2) - 1})</span>
+                        <span>🧾 Previous Adventure Unpaid Balance (Adventure {previousAdventureNumber})</span>
                         {approvalPreviousBalanceSaved && <span style={{ background: "#dcfce7", color: "#15803d", padding: "2px 8px", borderRadius: "12px", fontSize: "10px", fontWeight: 800 }}>✓ Recorded</span>}
                       </div>
                       <div style={{ fontSize: "11px", color: bd && (bd as any).paidToPrevious > 0 && bd.previousAdventureBalance === 0 ? "#15803d" : "#9a3412", marginTop: "3px", fontWeight: bd && (bd as any).paidToPrevious > 0 && bd.previousAdventureBalance === 0 ? 700 : 500 }}>
                         {bd && (bd as any).paidToPrevious > 0 && bd.previousAdventureBalance === 0
-                          ? `✓ Fully cleared by Adventure ${advThis || 2} payment (${fmtCurrency((bd as any).paidToPrevious)} settled). Will not carry over to future Adventures.`
+                          ? `✓ Fully cleared by Adventure ${adventureForBalance} payment (${fmtCurrency((bd as any).paidToPrevious)} settled). Will not carry over to future Adventures.`
                           : bd && (bd as any).paidToPrevious > 0
                           ? `${fmtCurrency((bd as any).paidToPrevious)} settled from payment; ${fmtCurrency(bd.previousAdventureBalance)} remaining.`
                           : "Carried over from the manual record. This is factored into the total remaining balance."}
@@ -2788,18 +2794,18 @@ function AdminPaymentsPageInner() {
                     {bd && (bd as any).paidToPrevious > 0 && (
                       <>
                         <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", color: "#b91c1c", fontWeight: 600 }}>
-                          <span>Deducted for Adventure {(advThis || 2) - 1}</span>
-                          <span>- {fmtCurrency((bd as any).paidToPrevious)} (Adv {(advThis || 2) - 1} cleared)</span>
+                          <span>Deducted for Adventure {previousAdventureNumber}</span>
+                          <span>- {fmtCurrency((bd as any).paidToPrevious)} (Adv {previousAdventureNumber} cleared)</span>
                         </div>
                         <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", color: "#0050d5", fontWeight: 700 }}>
-                          <span>Applied to Adventure {advThis || 2}</span>
+                          <span>Applied to Adventure {adventureForBalance}</span>
                           <span>{fmtCurrency((bd as any).appliedToSession)}</span>
                         </div>
                       </>
                     )}
                     {bd?.sessionBalance != null && (
                       <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", color: "#334155", fontWeight: 600 }}>
-                        <span style={{ color: "#94a3b8" }}>Adventure {advThis || 2} session balance</span>
+                        <span style={{ color: "#94a3b8" }}>Adventure {adventureForBalance} session balance</span>
                         <span>{fmtCurrency(bd.sessionBalance)}</span>
                       </div>
                     )}
@@ -3380,7 +3386,7 @@ function AdminPaymentsPageInner() {
                         style={input}
                       />
                       <div style={{ marginTop: "5px", fontSize: "11px", lineHeight: 1.5, color: "#9a3412" }}>
-                        Check the family&apos;s manual Adventure 1 record if available. Leave blank if unknown. This amount stays separate from this registration&apos;s Adventure {selectedReg ? advOf(selectedReg) : ""} payment.
+                        Check the family&apos;s manual Adventure {selectedPreviousAdventureNumber} record if available. Leave blank if unknown. This amount stays separate from this registration&apos;s Adventure {selectedAdventureForBalance} payment.
                       </div>
                     </div>
                   )}

@@ -366,6 +366,10 @@ function DetailModal({
   const [savingPreviousBalance, setSavingPreviousBalance] = useState(false);
   const accent = PROGRAM_ACCENTS[reg.program] || "#0033A0";
   const adventureTimeline = getRegistrationTimeline(reg, allRegistrations);
+  const currentAdventureNumber = getAdventureNumber(reg);
+  const previousAdventureClearedLabel = currentAdventureNumber && currentAdventureNumber > 1
+    ? `Adv ${currentAdventureNumber - 1} cleared`
+    : "previous adventure cleared";
   const isEarlyBird = reg.status === "early-bird";
   const isPending = reg.status === "pending";
   const isReserved = (reg as any).status === "reserved" || (reg as any).status === "expired";
@@ -684,7 +688,7 @@ function DetailModal({
                 <>
                   <InfoRow 
                     label="Deducted for Previous Adventure" 
-                    value={`-₱${paidToPrevious.toLocaleString()} (Adv 1 cleared)`} 
+                    value={`-₱${paidToPrevious.toLocaleString()} (${previousAdventureClearedLabel})`}
                   />
                   <InfoRow 
                     label="Applied to Current Session" 
@@ -740,7 +744,7 @@ function DetailModal({
                   {paidToPrevious > 0 && (
                     <div className="flex items-center justify-between gap-3 text-xs">
                       <span className="text-[#94a3b8] font-semibold">Deducted from payment</span>
-                      <span className="font-bold text-emerald-700">-₱{paidToPrevious.toLocaleString()} (Adv 1 cleared)</span>
+                      <span className="font-bold text-emerald-700">-₱{paidToPrevious.toLocaleString()} ({previousAdventureClearedLabel})</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-3 text-xs pt-1.5 border-t border-slate-100">
