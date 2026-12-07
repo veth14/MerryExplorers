@@ -43,7 +43,7 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
   const [facebook, setFacebook] = useState("");
   const [program, setProgram] = useState<keyof typeof PROGRAM_SLOTS>("creative-explorer");
   const [classTime, setClassTime] = useState("");
-  const [programFee, setProgramFee] = useState(PROGRAM_SLOTS["creative-explorer"].rate);
+  const [programFee, setProgramFee] = useState<number>(PROGRAM_SLOTS["creative-explorer"].rate);
   const welcomeKitOrdered = true;
   const [photoConsent, setPhotoConsent] = useState("no");
   const [formsReceived, setFormsReceived] = useState(false);
