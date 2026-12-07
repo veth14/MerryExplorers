@@ -25,14 +25,18 @@ type AdminSummary = {
   adv3Price: number;
   regularPrice: number;
   verifiedPasses?: number;
+  verifiedAdditionalPasses?: number;
   pendingPasses?: number;
   checkedInPasses?: number;
   verifiedRevenue?: number;
+  complimentaryPasses?: number;
+  complimentaryStudents?: number;
+  complimentaryUnsentEmails?: number;
   totalOrders?: number;
   ticketSeq?: number;
 };
 
-type FilterTab = "pending_verification" | "verified" | "all" | "archived";
+type FilterTab = "pending_verification" | "verified" | "adv3_free" | "all" | "archived";
 
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   pending_verification: { label: "⏳ Pending Review", cls: "bg-amber-50 text-amber-800 border-amber-300" },
@@ -46,6 +50,7 @@ const METHOD_LABEL: Record<string, string> = {
   gcash: "GCash",
   bpi: "BPI",
   "mari-bank": "Mari Bank",
+  complimentary: "Adv 3 Free",
 };
 
 function fmtDateTime(value?: string | Date | null) {
@@ -200,10 +205,48 @@ export default function AdminEventPassesPage() {
     }
   }
 
+  async function runComplimentaryAction(action: "sync" | "send_unsent_emails") {
+    setBusy(true);
+    try {
+      const res = await authedFetch("/api/christmas-passes/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          action: action === "sync" ? "sync_complimentary" : "send_complimentary_emails",
+          actorName: userProfile?.fullName || user?.email || "Admin",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showToast(`❌ ${json.error || "Action failed"}`);
+        return;
+      }
+      if (action === "sync") {
+        showToast(
+          json.createdCount > 0
+            ? `🎓 Issued 2 free passes each for ${json.createdCount} Adventure 3 student(s) (not counted in paid quota)!`
+            : `✅ All ${json.totalEligibleStudents} enrolled Adventure 3 student(s) already have their 2 free passes.`
+        );
+      } else {
+        showToast(
+          json.sentCount > 0
+            ? `📧 Sent free pass confirmation emails to ${json.sentCount} Adventure 3 family(ies)!`
+            : "ℹ️ No pending unsent Adventure 3 free pass emails."
+        );
+      }
+      await mutate();
+    } catch {
+      showToast("❌ Network error running Adventure 3 pass action");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const counts = useMemo(() => {
+    const isFree = (o: ChristmasPassOrder) => Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
     return {
       pending_verification: orders.filter((o) => o.status === "pending_verification").length,
       verified: orders.filter((o) => o.status === "verified").length,
+      adv3_free: orders.filter((o) => o.status === "verified" && isFree(o)).length,
       all: orders.length,
       archived: orders.filter((o) => o.status === "rejected" || o.status === "voided").length,
     };
@@ -212,8 +255,10 @@ export default function AdminEventPassesPage() {
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
+      const isFree = Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
       if (tab === "pending_verification" && o.status !== "pending_verification") return false;
       if (tab === "verified" && o.status !== "verified") return false;
+      if (tab === "adv3_free" && !(o.status === "verified" && isFree)) return false;
       if (tab === "archived" && o.status !== "rejected" && o.status !== "voided") return false;
       if (!q) return true;
       const haystack = [
@@ -233,16 +278,19 @@ export default function AdminEventPassesPage() {
   }, [orders, tab, search]);
 
   function exportVerifiedCsv() {
-    const rows = [["Ticket #", "Attendee Name", "Checked In", "Rate Tier", "Unit Price", "Order Code", "Buyer Email", "Contact Number", "Reference No."]];
+    const rows = [["Ticket #", "Attendee Name", "Pass Role", "Checked In", "Rate Tier", "Unit Price", "Counts in Quota", "Order Code", "Buyer Email", "Contact Number", "Reference No."]];
     for (const o of orders) {
       if (o.status !== "verified") continue;
+      const isFree = Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
       for (const att of o.attendees) {
         rows.push([
           att.ticketNumber || "",
           att.fullName,
+          att.role === "student" ? "Student" : att.role === "guardian" ? "Guardian" : "Adult Guest",
           att.checkedIn ? "Yes" : "No",
-          o.pricingTier === "adventure3" ? "Adventure 3 Family" : "Regular Guest",
+          isFree ? "Adv 3 Free (Student + Guardian)" : o.pricingTier === "adventure3" ? "Adventure 3 Family" : "Regular Guest",
           String(o.unitPrice),
+          isFree ? "No" : "Yes",
           o.orderCode,
           o.buyerEmail,
           o.buyerContactNumber,
@@ -312,6 +360,26 @@ export default function AdminEventPassesPage() {
             <span>⬇️</span>
             <span>Export Guest List (CSV)</span>
           </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runComplimentaryAction("sync")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-[12.5px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer disabled:opacity-50"
+          >
+            <span>🎓</span>
+            <span>Sync Adv 3 Free Passes</span>
+          </button>
+          {(summary?.complimentaryUnsentEmails ?? 0) > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runComplimentaryAction("send_unsent_emails")}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0033A0] hover:bg-[#002270] px-3.5 py-2 text-[12.5px] font-bold text-white shadow-xs cursor-pointer disabled:opacity-50"
+            >
+              <span>✉️</span>
+              <span>Email Unsent Adv 3 ({summary?.complimentaryUnsentEmails})</span>
+            </button>
+          )}
         </div>
 
         <button
@@ -346,12 +414,12 @@ export default function AdminEventPassesPage() {
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Quota Used</p>
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Additional Pass Quota</p>
           <p className="mt-1 text-[24px] font-black text-[#002f76]">
             {summary?.takenPasses ?? 0} <span className="text-[14px] font-bold text-[#94a3b8]">/ {summary?.maxPasses ?? 20}</span>
           </p>
           <p className="text-[11.5px] font-semibold text-emerald-700 mt-0.5">
-            {summary?.remainingPasses ?? 20} passes remaining
+            {summary?.remainingPasses ?? 20} additional left (Free excluded)
           </p>
         </div>
 
@@ -364,10 +432,10 @@ export default function AdminEventPassesPage() {
         </div>
 
         <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Verified Tickets</p>
-          <p className="mt-1 text-[24px] font-black text-emerald-600">{summary?.verifiedPasses ?? 0}</p>
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Free Adv 3 Passes</p>
+          <p className="mt-1 text-[24px] font-black text-indigo-700">{summary?.complimentaryPasses ?? 0}</p>
           <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">
-            Ticket #s issued &amp; emailed
+            {summary?.complimentaryStudents ?? 0} students × 2 (Student + Guardian)
           </p>
         </div>
 
@@ -376,7 +444,7 @@ export default function AdminEventPassesPage() {
           <p className="mt-1 text-[24px] font-black text-[#0050d5]">
             {summary?.checkedInPasses ?? 0} <span className="text-[14px] font-bold text-[#94a3b8]">/ {summary?.verifiedPasses ?? 0}</span>
           </p>
-          <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">Dec 19 ID verified</p>
+          <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">All paid + free tickets</p>
         </div>
 
         <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs col-span-2 lg:col-span-1">
@@ -397,7 +465,8 @@ export default function AdminEventPassesPage() {
             {(
               [
                 { id: "pending_verification", label: `Pending Review (${counts.pending_verification})` },
-                { id: "verified", label: `Verified & Check-In (${counts.verified})` },
+                { id: "verified", label: `All Verified (${counts.verified})` },
+                { id: "adv3_free", label: `🎓 Adv 3 Free (${counts.adv3_free})` },
                 { id: "all", label: `All Orders (${counts.all})` },
                 { id: "archived", label: `Rejected / Voided (${counts.archived})` },
               ] as const
@@ -481,6 +550,16 @@ export default function AdminEventPassesPage() {
                               </span>
                             )}
                             <span className="font-bold text-[#0f172a]">{att.fullName}</span>
+                            {att.role === "student" && (
+                              <span className="text-[10px] font-black bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded-full">
+                                🎓 Student
+                              </span>
+                            )}
+                            {att.role === "guardian" && (
+                              <span className="text-[10px] font-black bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded-full">
+                                👨‍👩‍👧 Guardian
+                              </span>
+                            )}
                             {att.checkedIn && (
                               <span className="text-[10px] font-black bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">
                                 ID Checked In
@@ -496,7 +575,16 @@ export default function AdminEventPassesPage() {
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        {order.pricingTier === "adventure3" ? (
+                        {order.pricingTier === "adventure3_free" || order.isComplimentary ? (
+                          <div>
+                            <span className="inline-block rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800">
+                              🎓 Adv 3 Free · ₱0
+                            </span>
+                            <p className="text-[10.5px] font-semibold text-[#64748b] mt-1">
+                              Student + Guardian · Not in quota
+                            </p>
+                          </div>
+                        ) : order.pricingTier === "adventure3" ? (
                           <div>
                             <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
                               Adv 3 · ₱{order.unitPrice}
@@ -515,16 +603,32 @@ export default function AdminEventPassesPage() {
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        <p className="font-black text-[#002f76]">
-                          ₱{Number(order.amountPaid).toLocaleString("en-PH")}{" "}
-                          <span className="text-[11px] font-semibold text-[#64748b]">
-                            ({order.quantity}×)
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-[#475569]">
-                          {METHOD_LABEL[order.paymentMethod] || order.paymentMethod} ·{" "}
-                          <span className="font-mono font-bold">{order.referenceNumber}</span>
-                        </p>
+                        {order.isComplimentary || order.pricingTier === "adventure3_free" ? (
+                          <div>
+                            <p className="font-black text-indigo-700">
+                              FREE (₱0){" "}
+                              <span className="text-[11px] font-semibold text-[#64748b]">
+                                ({order.quantity}×)
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-[#475569]">
+                              {order.confirmationEmailSent ? "✉️ Ticket Emailed" : "⏳ Email Not Yet Sent"}
+                            </p>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="font-black text-[#002f76]">
+                              ₱{Number(order.amountPaid).toLocaleString("en-PH")}{" "}
+                              <span className="text-[11px] font-semibold text-[#64748b]">
+                                ({order.quantity}×)
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-[#475569]">
+                              {METHOD_LABEL[order.paymentMethod] || order.paymentMethod} ·{" "}
+                              <span className="font-mono font-bold">{order.referenceNumber}</span>
+                            </p>
+                          </>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -559,7 +663,9 @@ export default function AdminEventPassesPage() {
             <div className="px-6 py-4 bg-gradient-to-r from-[#002f76] to-[#0050d5] text-white flex items-center justify-between">
               <div>
                 <p className="text-[10.5px] font-extrabold uppercase tracking-widest text-white/75">
-                  Christmas Party Adult Pass Order
+                  {selectedOrder.isComplimentary || selectedOrder.pricingTier === "adventure3_free"
+                    ? "Adventure 3 Complimentary Passes (Excluded from Paid Quota)"
+                    : "Christmas Party Adult Pass Order"}
                 </p>
                 <h3 className="text-[19px] font-black flex items-center gap-2">
                   <span>{selectedOrder.orderCode}</span>
@@ -585,28 +691,32 @@ export default function AdminEventPassesPage() {
                   <span className="font-extrabold text-[#002f76]">Pricing &amp; Family Verification</span>
                   <span
                     className={`rounded-full px-3 py-0.5 text-[11px] font-black border ${
-                      selectedOrder.pricingTier === "adventure3"
+                      selectedOrder.pricingTier === "adventure3_free" || selectedOrder.isComplimentary
+                        ? "bg-indigo-50 text-indigo-800 border-indigo-300"
+                        : selectedOrder.pricingTier === "adventure3"
                         ? "bg-emerald-50 text-emerald-800 border-emerald-300"
                         : "bg-slate-100 text-slate-700 border-slate-300"
                     }`}
                   >
-                    {selectedOrder.pricingTier === "adventure3"
+                    {selectedOrder.pricingTier === "adventure3_free" || selectedOrder.isComplimentary
+                      ? "Adventure 3 Free Package · ₱0 (Not in Quota)"
+                      : selectedOrder.pricingTier === "adventure3"
                       ? `Adventure 3 Family Rate · ₱${selectedOrder.unitPrice}`
                       : `Standard Guest Rate · ₱${selectedOrder.unitPrice}`}
                   </span>
                 </div>
-                {selectedOrder.pricingTier === "adventure3" && (
+                {(selectedOrder.pricingTier === "adventure3" || selectedOrder.pricingTier === "adventure3_free" || selectedOrder.isComplimentary) && (
                   <p className="text-[12.5px] text-emerald-800 font-semibold">
-                    Matched via <strong>{selectedOrder.familyClaim?.matchedBy}</strong>
+                    {selectedOrder.isComplimentary ? "Enrolled Adventure 3 Student" : `Matched via ${selectedOrder.familyClaim?.matchedBy}`}
                     {selectedOrder.familyClaim?.matchedChildName && ` · Student: ${selectedOrder.familyClaim.matchedChildName}`}
-                    {selectedOrder.familyClaim?.matchedParentName && ` (Parent: ${selectedOrder.familyClaim.matchedParentName})`}
+                    {selectedOrder.familyClaim?.matchedParentName && ` (Guardian: ${selectedOrder.familyClaim.matchedParentName})`}
                   </p>
                 )}
                 <div className="grid grid-cols-2 gap-2 pt-1 text-[12.5px]">
                   <p><strong>Email:</strong> {selectedOrder.buyerEmail}</p>
-                  <p><strong>Contact:</strong> {selectedOrder.buyerContactNumber}</p>
+                  <p><strong>Contact:</strong> {selectedOrder.buyerContactNumber || "—"}</p>
                   <p><strong>Method:</strong> {METHOD_LABEL[selectedOrder.paymentMethod] || selectedOrder.paymentMethod}</p>
-                  <p><strong>Reference:</strong> <span className="font-mono font-bold">{selectedOrder.referenceNumber}</span></p>
+                  <p><strong>Reference:</strong> <span className="font-mono font-bold">{selectedOrder.referenceNumber || "Complimentary"}</span></p>
                   <p><strong>Expected Total:</strong> ₱{selectedOrder.expectedTotal.toLocaleString("en-PH")}</p>
                   <p><strong>Amount Paid:</strong> <strong className="text-emerald-700">₱{selectedOrder.amountPaid.toLocaleString("en-PH")}</strong></p>
                 </div>
@@ -852,7 +962,11 @@ export default function AdminEventPassesPage() {
                     }
                     className="rounded-xl bg-[#0033A0] hover:bg-[#002270] text-white px-4 py-2.5 text-[13px] font-bold cursor-pointer disabled:opacity-50"
                   >
-                    📧 Resend Ticket Email
+                    📧{" "}
+                    {(selectedOrder.isComplimentary || selectedOrder.pricingTier === "adventure3_free") &&
+                    !selectedOrder.confirmationEmailSent
+                      ? "Send Free Pass Email"
+                      : "Resend Ticket Email"}
                   </button>
                 )}
               </div>

@@ -23,6 +23,7 @@ import {
   REGULAR_PASS_PRICE,
   sendChristmasPassEmail,
   SUPPORTED_PASS_METHODS,
+  syncAdventure3ComplimentaryPasses,
 } from "@/lib/event-passes";
 
 export const dynamic = "force-dynamic";
@@ -42,43 +43,159 @@ export async function GET(request: Request) {
     const scope = searchParams.get("scope");
 
     const { db } = await connectToDatabase();
+
+    // When admin dashboard loads, auto-sync any newly enrolled/approved Adventure 3 families (idempotent, free, excluded from quota)
+    if (scope === "admin") {
+      const auth = await requireAdmin(request);
+      if ("response" in auth) return auth.response;
+      await syncAdventure3ComplimentaryPasses(db, auth.user.email || "Admin").catch((err) =>
+        console.warn("[christmas-passes GET admin sync]", err)
+      );
+
+      const settings = await ensureChristmasPassSettings(db);
+      const maxPasses = Number(settings.maxPasses) || DEFAULT_MAX_PASSES;
+      const adv3Price = Number(settings.adv3Price) || ADV3_PASS_PRICE;
+      const regularPrice = Number(settings.regularPrice) || REGULAR_PASS_PRICE;
+      const saleStartDate = settings.saleStartDate || CHRISTMAS_SALE_START_DATE;
+
+      const allOrders = await db
+        .collection("event_passes")
+        .find({ eventKey: CHRISTMAS_EVENT_KEY })
+        .sort({ isComplimentary: 1, submittedAt: -1, createdAt: -1 })
+        .toArray();
+
+      // Lazily ensure verified orders always carry a ticketToken
+      for (const o of allOrders) {
+        if (o.status === "verified" && Array.isArray(o.attendees) && o.attendees.some((a: any) => !a?.ticketToken)) {
+          o.attendees = o.attendees.map((a: any) => ({
+            ...a,
+            ticketToken: a.ticketToken || generateTicketToken(),
+          }));
+          await db.collection("event_passes").updateOne(
+            { _id: o._id },
+            { $set: { attendees: o.attendees, updatedAt: new Date() } }
+          );
+        }
+      }
+
+      let takenPasses = 0;
+      let verifiedPasses = 0;
+      let verifiedAdditionalPasses = 0;
+      let pendingPasses = 0;
+      let checkedInPasses = 0;
+      let verifiedRevenue = 0;
+      let complimentaryPasses = 0;
+      let complimentaryStudents = 0;
+      let complimentaryUnsentEmails = 0;
+
+      for (const o of allOrders) {
+        const isFree = Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
+        const qty = Number(o.quantity) || 0;
+        const isActiveStatus = o.status === "pending_verification" || o.status === "verifying" || o.status === "verified";
+
+        if (!isFree && isActiveStatus) {
+          takenPasses += qty;
+        }
+
+        if (o.status === "verified") {
+          verifiedPasses += qty;
+          if (isFree) {
+            complimentaryPasses += qty;
+            complimentaryStudents += 1;
+            if (!o.confirmationEmailSent) complimentaryUnsentEmails += 1;
+          } else {
+            verifiedAdditionalPasses += qty;
+            verifiedRevenue += Number(o.amountPaid || o.expectedTotal || 0);
+          }
+          for (const a of o.attendees || []) {
+            if (a?.checkedIn) checkedInPasses += 1;
+          }
+        } else if (!isFree && o.status === "pending_verification") {
+          pendingPasses += qty;
+        }
+      }
+
+      if (takenPasses !== Number(settings.reservedCount || 0)) {
+        await db.collection("settings").updateOne(
+          { _key: CHRISTMAS_SETTINGS_KEY },
+          { $set: { reservedCount: takenPasses, updatedAt: new Date() } }
+        );
+      }
+
+      const remainingPasses = Math.max(0, maxPasses - takenPasses);
+      const todayIso = getManilaTodayIso();
+      const isBeforeStartDate = todayIso < saleStartDate;
+      const isSoldOut = remainingPasses <= 0;
+      const underDevelopment = Boolean(settings.underDevelopment);
+      const canPurchase = !underDevelopment && Boolean(settings.salesOpen) && !isBeforeStartDate && !isSoldOut;
+
+      const formattedOrders = allOrders.map((o) => ({
+        ...o,
+        id: o._id.toString(),
+        _id: undefined,
+      }));
+
+      return NextResponse.json(
+        {
+          success: true,
+          summary: {
+            eventKey: CHRISTMAS_EVENT_KEY,
+            eventTitle: settings.eventTitle || "Merry Explorers Christmas Party",
+            eventDate: settings.eventDate || "2026-12-19",
+            eventTime: settings.eventTime || "To be announced",
+            eventVenue:
+              settings.eventVenue ||
+              "Merry Explorers Center, 2nd floor, Starla 88 Bldg., Camarin Road, Caloocan",
+            saleStartDate,
+            salesOpen: Boolean(settings.salesOpen),
+            underDevelopment,
+            isBeforeStartDate,
+            isSoldOut,
+            canPurchase,
+            maxPasses,
+            maxPassesPerOrder: MAX_PASSES_PER_ORDER,
+            takenPasses,
+            remainingPasses,
+            adv3Price,
+            regularPrice,
+            verifiedPasses,
+            verifiedAdditionalPasses,
+            pendingPasses,
+            checkedInPasses,
+            verifiedRevenue,
+            complimentaryPasses,
+            complimentaryStudents,
+            complimentaryUnsentEmails,
+            totalOrders: formattedOrders.length,
+            ticketSeq: Number(settings.ticketSeq || 0),
+          },
+          orders: formattedOrders,
+        },
+        { headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     const settings = await ensureChristmasPassSettings(db);
     const maxPasses = Number(settings.maxPasses) || DEFAULT_MAX_PASSES;
     const adv3Price = Number(settings.adv3Price) || ADV3_PASS_PRICE;
     const regularPrice = Number(settings.regularPrice) || REGULAR_PASS_PRICE;
     const saleStartDate = settings.saleStartDate || CHRISTMAS_SALE_START_DATE;
 
-    // Live count from active orders keeps display always accurate
+    // Live count from active additional (non-complimentary) orders ONLY
     const activeOrders = await db
       .collection("event_passes")
       .find(
         {
           eventKey: CHRISTMAS_EVENT_KEY,
+          isComplimentary: { $ne: true },
+          pricingTier: { $ne: "adventure3_free" },
           status: { $in: ["pending_verification", "verifying", "verified"] },
         },
-        { projection: { quantity: 1, status: 1, expectedTotal: 1, amountPaid: 1, attendees: 1 } }
+        { projection: { quantity: 1 } }
       )
       .toArray();
 
-    let takenPasses = 0;
-    let verifiedPasses = 0;
-    let pendingPasses = 0;
-    let checkedInPasses = 0;
-    let verifiedRevenue = 0;
-
-    for (const o of activeOrders) {
-      const qty = Number(o.quantity) || 0;
-      takenPasses += qty;
-      if (o.status === "verified") {
-        verifiedPasses += qty;
-        verifiedRevenue += Number(o.amountPaid || o.expectedTotal || 0);
-        for (const a of o.attendees || []) {
-          if (a?.checkedIn) checkedInPasses += 1;
-        }
-      } else if (o.status === "pending_verification") {
-        pendingPasses += qty;
-      }
-    }
+    const takenPasses = activeOrders.reduce((sum, o) => sum + (Number(o.quantity) || 0), 0);
 
     if (takenPasses !== Number(settings.reservedCount || 0)) {
       await db.collection("settings").updateOne(
@@ -116,56 +233,8 @@ export async function GET(request: Request) {
       regularPrice,
     };
 
-    if (scope !== "admin") {
-      return NextResponse.json(
-        { success: true, summary: publicSummary },
-        { headers: { "Cache-Control": "private, no-store" } }
-      );
-    }
-
-    const auth = await requireAdmin(request);
-    if ("response" in auth) return auth.response;
-
-    const allOrders = await db
-      .collection("event_passes")
-      .find({ eventKey: CHRISTMAS_EVENT_KEY })
-      .sort({ submittedAt: -1, createdAt: -1 })
-      .toArray();
-
-    // Lazily ensure verified orders always carry a ticketToken for 3D QR tickets
-    for (const o of allOrders) {
-      if (o.status === "verified" && Array.isArray(o.attendees) && o.attendees.some((a: any) => !a?.ticketToken)) {
-        o.attendees = o.attendees.map((a: any) => ({
-          ...a,
-          ticketToken: a.ticketToken || generateTicketToken(),
-        }));
-        await db.collection("event_passes").updateOne(
-          { _id: o._id },
-          { $set: { attendees: o.attendees, updatedAt: new Date() } }
-        );
-      }
-    }
-
-    const formattedOrders = allOrders.map((o) => ({
-      ...o,
-      id: o._id.toString(),
-      _id: undefined,
-    }));
-
     return NextResponse.json(
-      {
-        success: true,
-        summary: {
-          ...publicSummary,
-          verifiedPasses,
-          pendingPasses,
-          checkedInPasses,
-          verifiedRevenue,
-          totalOrders: formattedOrders.length,
-          ticketSeq: Number(settings.ticketSeq || 0),
-        },
-        orders: formattedOrders,
-      },
+      { success: true, summary: publicSummary },
       { headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error: any) {

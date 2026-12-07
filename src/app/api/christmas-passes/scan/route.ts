@@ -69,6 +69,7 @@ export async function POST(request: Request) {
       orderId: order._id?.toString() || "",
       orderCode: order.orderCode,
       status: order.status,
+      isComplimentary: Boolean(order.isComplimentary || order.pricingTier === "adventure3_free"),
       pricingTier: order.pricingTier,
       unitPrice: order.unitPrice,
       matchedChildName: order.familyClaim?.matchedChildName || null,
@@ -77,6 +78,7 @@ export async function POST(request: Request) {
       attendee: {
         id: attendee.id,
         fullName: attendee.fullName,
+        role: attendee.role || null,
         ticketNumber: attendee.ticketNumber,
         ticketToken: attendee.ticketToken || null,
         checkedIn: Boolean(attendee.checkedIn),

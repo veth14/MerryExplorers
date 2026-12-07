@@ -10,6 +10,7 @@ import { VirtualTicket3D, type VirtualTicketData } from "@/components/christmas-
 type TicketAttendeeSummary = {
   id: string;
   fullName: string;
+  role?: "student" | "guardian" | "adult_guest" | null;
   ticketNumber: string | null;
   ticketToken: string;
   checkedIn: boolean;
@@ -259,9 +260,21 @@ export default function ChristmasPartyVirtualTicketPage() {
                         }`}
                       >
                         <div className="min-w-0">
-                          <p className="font-mono text-[10px] font-black text-[#0033A0]">
-                            {item.ticketNumber || `PASS #${idx + 1}`}
-                          </p>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-mono text-[10px] font-black text-[#0033A0]">
+                              {item.ticketNumber || `PASS #${idx + 1}`}
+                            </p>
+                            {item.role === "student" && (
+                              <span className="rounded bg-indigo-100 px-1.5 py-0.2 text-[9px] font-black text-indigo-800 uppercase">
+                                🎓 Student
+                              </span>
+                            )}
+                            {item.role === "guardian" && (
+                              <span className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-black text-sky-800 uppercase">
+                                👨‍👩‍👧 Guardian
+                              </span>
+                            )}
+                          </div>
                           <p className="truncate text-[12.5px] font-extrabold text-[#0b2a82]">
                             {item.fullName}
                           </p>

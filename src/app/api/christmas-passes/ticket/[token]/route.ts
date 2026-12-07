@@ -43,6 +43,7 @@ export async function GET(
     const mappedAttendees = order.attendees.map((att) => ({
       id: att.id,
       fullName: att.fullName,
+      role: att.role || null,
       ticketNumber: att.ticketNumber,
       ticketToken: att.ticketToken || "",
       checkedIn: Boolean(att.checkedIn),
@@ -56,12 +57,14 @@ export async function GET(
           orderId: order._id?.toString() || "",
           orderCode: order.orderCode,
           status: order.status,
+          isComplimentary: Boolean(order.isComplimentary || order.pricingTier === "adventure3_free"),
           pricingTier: order.pricingTier,
           unitPrice: order.unitPrice,
           reviewNote: order.status === "voided" || order.status === "rejected" ? order.reviewNote || null : null,
           attendee: {
             id: attendee.id,
             fullName: attendee.fullName,
+            role: attendee.role || null,
             ticketNumber: attendee.ticketNumber,
             ticketToken: attendee.ticketToken,
             checkedIn: Boolean(attendee.checkedIn),

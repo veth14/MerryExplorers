@@ -10,6 +10,7 @@ type ScanResult = {
   orderId?: string;
   orderCode?: string;
   status?: string;
+  isComplimentary?: boolean;
   pricingTier?: string;
   unitPrice?: number;
   matchedChildName?: string | null;
@@ -17,6 +18,7 @@ type ScanResult = {
   attendee?: {
     id: string;
     fullName: string;
+    role?: "student" | "guardian" | "adult_guest" | null;
     ticketNumber: string | null;
     ticketToken?: string | null;
     checkedIn: boolean;
@@ -499,7 +501,14 @@ export function TicketQrScannerModal({
                   {result.orderCode && <span>Order: {result.orderCode}</span>}
                   {result.pricingTier && (
                     <span>
-                      · {result.pricingTier === "adventure3" ? "Adventure 3 Family" : "Regular Guest"} (₱{result.unitPrice})
+                      ·{" "}
+                      {result.pricingTier === "adventure3_free" || result.isComplimentary
+                        ? result.attendee?.role === "student"
+                          ? "🎓 Student Pass · Adv 3 Free (₱0)"
+                          : "👨‍👩‍👧 Guardian Pass · Adv 3 Free (₱0)"
+                        : result.pricingTier === "adventure3"
+                        ? `Adventure 3 Family (₱${result.unitPrice})`
+                        : `Regular Guest (₱${result.unitPrice})`}
                     </span>
                   )}
                   {result.matchedChildName && <span>· Student: {result.matchedChildName}</span>}

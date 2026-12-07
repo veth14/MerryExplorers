@@ -8,12 +8,14 @@ export type VirtualTicketData = {
   orderId: string;
   orderCode: string;
   status: string;
-  pricingTier: "adventure3" | "regular" | string;
+  isComplimentary?: boolean;
+  pricingTier: "adventure3" | "regular" | "adventure3_free" | string;
   unitPrice: number;
   reviewNote?: string | null;
   attendee: {
     id: string;
     fullName: string;
+    role?: "student" | "guardian" | "adult_guest" | null;
     ticketNumber: string | null;
     ticketToken: string;
     checkedIn: boolean;
@@ -209,7 +211,11 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
                   )}
 
                   <span className="rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-[10.5px] font-extrabold text-white">
-                    {ticket.pricingTier === "adventure3"
+                    {ticket.pricingTier === "adventure3_free" || ticket.isComplimentary
+                      ? ticket.attendee.role === "student"
+                        ? "🎓 Student · Free"
+                        : "👨‍👩‍👧 Guardian · Free"
+                      : ticket.pricingTier === "adventure3"
                       ? `Adv 3 Family · ₱${ticket.unitPrice}`
                       : `Guest Pass · ₱${ticket.unitPrice}`}
                   </span>
@@ -227,7 +233,11 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
               <div className="px-6 py-4 flex-1 flex flex-col items-center justify-between text-center gap-3">
                 <div className="w-full space-y-1">
                   <p className="text-[10.5px] font-black uppercase tracking-[0.14em] text-[#3d5a99]">
-                    Registered Adult Attendee
+                    {ticket.attendee.role === "student"
+                      ? "Enrolled Adventure 3 Student"
+                      : ticket.attendee.role === "guardian"
+                      ? "Registered Adventure 3 Guardian"
+                      : "Registered Adult Attendee"}
                   </p>
                   <h2 className="font-fredoka text-[25px] sm:text-[27px] font-bold text-[#0b2a82] leading-tight break-words">
                     {ticket.attendee.fullName}
@@ -355,8 +365,17 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
                     <p className="font-extrabold">• Strictly NON-TRANSFERABLE</p>
                     <p className="font-extrabold">• ONE-TIME SCAN ONLY at entrance</p>
                     <p className="font-semibold leading-snug">
-                      • Please present a <strong>valid Photo ID</strong> matching{" "}
-                      <strong>{ticket.attendee.fullName}</strong> upon entry.
+                      {ticket.attendee.role === "student" ? (
+                        <>
+                          • Student pass is valid alongside their accompanying Guardian&apos;s{" "}
+                          <strong>valid Photo ID</strong> upon entry.
+                        </>
+                      ) : (
+                        <>
+                          • Please present a <strong>valid Photo ID</strong> matching{" "}
+                          <strong>{ticket.attendee.fullName}</strong> upon entry.
+                        </>
+                      )}
                     </p>
                   </div>
 

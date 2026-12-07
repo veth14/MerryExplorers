@@ -2,14 +2,21 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/auth-guard";
 import {
+  buildPassConfirmationEmail,
+  CHRISTMAS_EVENT_KEY,
   CHRISTMAS_SETTINGS_KEY,
+  type ChristmasPassOrder,
   ensureChristmasPassSettings,
+  getPassConfirmationEmailSubject,
+  getPublicAppOrigin,
   reconcilePassQuota,
+  sendChristmasPassEmail,
+  syncAdventure3ComplimentaryPasses,
 } from "@/lib/event-passes";
 
 export const dynamic = "force-dynamic";
 
-// PATCH /api/christmas-passes/settings — Admin update sale toggle, quota, time, or venue
+// PATCH /api/christmas-passes/settings — Admin update settings or manage complimentary Adv 3 passes
 export async function PATCH(request: Request) {
   const auth = await requireAdmin(request);
   if ("response" in auth) return auth.response;
@@ -17,6 +24,79 @@ export async function PATCH(request: Request) {
   try {
     const body = await request.json().catch(() => ({}));
     const { db } = await connectToDatabase();
+    const actorName = String(body.actorName || auth.user.email || "Admin");
+
+    if (body.action === "sync_complimentary") {
+      const result = await syncAdventure3ComplimentaryPasses(db, actorName);
+      return NextResponse.json({ success: true, ...result });
+    }
+
+    if (body.action === "send_complimentary_emails") {
+      const settings = await ensureChristmasPassSettings(db);
+      const unsentOrders = (await db
+        .collection("event_passes")
+        .find({
+          eventKey: CHRISTMAS_EVENT_KEY,
+          status: "verified",
+          $or: [{ isComplimentary: true }, { pricingTier: "adventure3_free" }],
+          confirmationEmailSent: { $ne: true },
+        })
+        .toArray()) as unknown as ChristmasPassOrder[];
+
+      const appOrigin = getPublicAppOrigin(request.url);
+      let sentCount = 0;
+      let failedCount = 0;
+      let skippedNoEmailCount = 0;
+
+      for (const order of unsentOrders) {
+        if (!order.buyerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.buyerEmail)) {
+          skippedNoEmailCount += 1;
+          continue;
+        }
+        try {
+          const emailPayload = await buildPassConfirmationEmail(order, settings, appOrigin);
+          const ok = await sendChristmasPassEmail({
+            to: order.buyerEmail,
+            subject: getPassConfirmationEmailSubject(order),
+            html: emailPayload.html,
+            attachments: emailPayload.attachments,
+          });
+          if (ok) {
+            sentCount += 1;
+            await db.collection("event_passes").updateOne(
+              { _id: order._id as any },
+              { $set: { confirmationEmailSent: true, confirmationEmailSentAt: new Date(), updatedAt: new Date() } }
+            );
+          } else {
+            failedCount += 1;
+          }
+        } catch (err) {
+          failedCount += 1;
+          console.error(`[settings send_complimentary_emails] Failed for ${order.orderCode}:`, err);
+        }
+      }
+
+      if (sentCount > 0) {
+        await db.collection("audit_log").insertOne({
+          actorUid: auth.user.uid,
+          actorName,
+          actorRole: auth.user.role || "admin",
+          action: "EMAIL_ADV3_COMPLIMENTARY_PASSES",
+          category: "event_passes",
+          targetTitle: "Adventure 3 Free Tickets",
+          details: `Sent complimentary Christmas Party ticket emails to ${sentCount} Adventure 3 family(ies)`,
+          createdAt: new Date(),
+        });
+      }
+
+      return NextResponse.json({
+        success: true,
+        sentCount,
+        failedCount,
+        skippedNoEmailCount,
+      });
+    }
+
     const current = await ensureChristmasPassSettings(db);
     const liveTaken = await reconcilePassQuota(db);
 
@@ -50,7 +130,7 @@ export async function PATCH(request: Request) {
 
     await db.collection("audit_log").insertOne({
       actorUid: auth.user.uid,
-      actorName: String(body.actorName || auth.user.email || "Admin"),
+      actorName,
       actorRole: auth.user.role || "admin",
       action: "UPDATE_EVENT_PASS_SETTINGS",
       category: "event_passes",

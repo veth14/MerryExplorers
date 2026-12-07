@@ -11,6 +11,7 @@ import { isReturningFamilyRecord, findReturningFamilyMatch } from "@/lib/returni
 import { pioneerEmailQuery } from "@/lib/pioneer-families";
 import { activeRegistrationSlotQuery, countUniqueActiveRegistrationSlots } from "@/lib/registration-slots";
 import { isPlausiblePersonName, formatPersonName } from "@/lib/person-name-validation";
+import { getPublicAppOrigin, syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
 
 export const dynamic = "force-dynamic";
 
@@ -793,6 +794,13 @@ export async function POST(request: Request) {
       } catch (emailErr) {
         console.error("[registrations POST] Failed to send instant payment reminder email:", emailErr);
       }
+    }
+
+    if (isScholar && adventureNumber === 3) {
+      await syncAdventure3ComplimentaryPasses(db, "Scholar Auto-Approval", {
+        autoEmail: true,
+        appOrigin: getPublicAppOrigin(request.url),
+      }).catch((err) => console.warn("[registrations POST] Failed to issue Adv 3 complimentary passes:", err));
     }
 
     return NextResponse.json({ success: true, data: { id: result.insertedId.toString(), isScholar } });

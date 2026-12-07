@@ -8,7 +8,7 @@ import { getHolidaySkipSet } from "@/lib/get-holiday-skip-set";
 import { PROGRAM_SLOTS } from "@/data/landing";
 import { pioneerEmailQuery } from "@/lib/pioneer-families";
 import { isReturningFamilyRecord } from "@/lib/returning-family";
-import { syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
+import { getPublicAppOrigin, syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
 import nodemailer from "nodemailer";
 
 export const dynamic = "force-dynamic";
@@ -443,7 +443,10 @@ export async function POST(
     }
 
       if (adventureNumber === 3 && !previewConfirmation) {
-        await syncAdventure3ComplimentaryPasses(db, actorName || "Admin").catch((syncErr) =>
+        await syncAdventure3ComplimentaryPasses(db, actorName || "Admin", {
+          autoEmail: true,
+          appOrigin: getPublicAppOrigin(request.url),
+        }).catch((syncErr) =>
           console.warn("[approve] Failed to sync Adv 3 complimentary Christmas passes:", syncErr)
         );
       }

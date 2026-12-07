@@ -20,6 +20,7 @@ export type PassStatus = "pending_verification" | "verified" | "rejected" | "voi
 export interface PassAttendee {
   id: string;
   fullName: string;
+  role?: "student" | "guardian" | "adult_guest";
   ticketNumber: string | null;
   ticketToken?: string | null;
   checkedIn: boolean;
@@ -33,6 +34,7 @@ export interface FamilyClaimInfo {
   matchedRegistrationId: string | null;
   matchedChildName: string | null;
   matchedParentName: string | null;
+  program?: string | null;
 }
 
 export interface ChristmasPassSettings {
@@ -59,15 +61,16 @@ export interface ChristmasPassOrder {
   eventKey: string;
   orderCode: string;
   status: PassStatus;
+  isComplimentary?: boolean;
   quantity: number;
   attendees: PassAttendee[];
   buyerEmail: string;
   buyerContactNumber: string;
-  pricingTier: "adventure3" | "regular";
+  pricingTier: "adventure3" | "regular" | "adventure3_free";
   unitPrice: number;
   expectedTotal: number;
   amountPaid: number;
-  paymentMethod: PassPaymentMethod;
+  paymentMethod: PassPaymentMethod | "complimentary";
   referenceNumber: string;
   receiptUrl: string;
   receiptPublicId: string;
@@ -96,6 +99,7 @@ const METHOD_LABELS: Record<string, string> = {
   gcash: "GCash",
   bpi: "BPI",
   "mari-bank": "Mari Bank",
+  complimentary: "Adventure 3 Complimentary (Free)",
 };
 
 export function normalizePhoneDigits(phone: unknown): string {
@@ -209,6 +213,8 @@ export async function reconcilePassQuota(db: Db, eventKey = CHRISTMAS_EVENT_KEY)
       {
         $match: {
           eventKey,
+          isComplimentary: { $ne: true },
+          pricingTier: { $ne: "adventure3_free" },
           status: { $in: ["pending_verification", "verifying", "verified"] },
         },
       },
@@ -227,6 +233,258 @@ export async function reconcilePassQuota(db: Db, eventKey = CHRISTMAS_EVENT_KEY)
     { $set: { reservedCount: total, updatedAt: new Date() } }
   );
   return total;
+}
+
+function cleanDisplayName(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Ensures every active/approved Adventure 3 enrolled student has 2 complimentary
+ * Christmas Party tickets (1 Student + 1 Guardian) issued in `event_passes`.
+ * Complimentary passes carry `isComplimentary: true` and are NEVER counted toward `reservedCount`.
+ */
+export async function syncAdventure3ComplimentaryPasses(
+  db: Db,
+  actorName = "System",
+  opts?: { autoEmail?: boolean; appOrigin?: string }
+): Promise<{ createdCount: number; totalEligibleStudents: number; skippedExistingCount: number; emailedCount: number }> {
+  const settings = await ensureChristmasPassSettings(db);
+
+  const renewalSettings = await db.collection("settings").findOne({ _key: "renewal_settings_v2" });
+  const curSetting = (renewalSettings?.programs || []).find((p: any) =>
+    String(p?.programKey || "").toLowerCase().includes("curious")
+  );
+  const adv3StartDate =
+    curSetting?.currentAdventure === 3
+      ? curSetting?.adventureStartDate
+      : curSetting?.nextAdventureStart || null;
+  const cycleOr = getAdventureCycleRegistrationQuery(3, adv3StartDate);
+
+  const [adv3Students, adv3Regs, existingComplimentary] = await Promise.all([
+    db
+      .collection("students")
+      .find(
+        {
+          adventureNumber: 3,
+          status: { $ne: "voided" },
+          archived: { $ne: true },
+        },
+        {
+          projection: {
+            _id: 1,
+            registrationId: 1,
+            program: 1,
+            "parentInfo.name": 1,
+            "parentInfo.email": 1,
+            "parentInfo.phone": 1,
+            "childInfo.firstName": 1,
+            "childInfo.lastName": 1,
+          },
+        }
+      )
+      .toArray(),
+    db
+      .collection("student_registrations")
+      .find(
+        {
+          status: { $in: ["approved", "active"] },
+          $or: cycleOr,
+        },
+        {
+          projection: {
+            _id: 1,
+            program: 1,
+            "parentInfo.name": 1,
+            "parentInfo.email": 1,
+            "parentInfo.phone": 1,
+            "childInfo.firstName": 1,
+            "childInfo.lastName": 1,
+          },
+        }
+      )
+      .toArray(),
+    db
+      .collection("event_passes")
+      .find(
+        {
+          eventKey: CHRISTMAS_EVENT_KEY,
+          $or: [{ isComplimentary: true }, { pricingTier: "adventure3_free" }],
+          status: { $in: ["verified", "pending_verification", "verifying", "voided"] },
+        },
+        { projection: { "familyClaim.matchedRegistrationId": 1 } }
+      )
+      .toArray(),
+  ]);
+
+  // Deduplicate active Adventure 3 students by registrationId
+  const studentMap = new Map<
+    string,
+    {
+      regId: string;
+      studentName: string;
+      parentName: string;
+      email: string;
+      phone: string;
+      program: string | null;
+    }
+  >();
+
+  for (const r of adv3Regs) {
+    const regId = r._id.toString();
+    const studentName = cleanDisplayName(`${r.childInfo?.firstName || ""} ${r.childInfo?.lastName || ""}`);
+    const parentName = cleanDisplayName(r.parentInfo?.name || "");
+    if (!studentName) continue;
+    studentMap.set(regId, {
+      regId,
+      studentName,
+      parentName: parentName || `${studentName}'s Guardian`,
+      email: String(r.parentInfo?.email || "").trim().toLowerCase(),
+      phone: String(r.parentInfo?.phone || "").trim(),
+      program: r.program || null,
+    });
+  }
+
+  for (const s of adv3Students) {
+    const regId = String(s.registrationId || s._id.toString());
+    const studentName = cleanDisplayName(`${s.childInfo?.firstName || ""} ${s.childInfo?.lastName || ""}`);
+    const parentName = cleanDisplayName(s.parentInfo?.name || "");
+    if (!studentName) continue;
+    studentMap.set(regId, {
+      regId,
+      studentName,
+      parentName: parentName || `${studentName}'s Guardian`,
+      email: String(s.parentInfo?.email || "").trim().toLowerCase(),
+      phone: String(s.parentInfo?.phone || "").trim(),
+      program: s.program || null,
+    });
+  }
+
+  const alreadyIssuedIds = new Set(
+    existingComplimentary
+      .map((o: any) => String(o?.familyClaim?.matchedRegistrationId || ""))
+      .filter(Boolean)
+  );
+
+  const missing = [...studentMap.values()].filter((s) => !alreadyIssuedIds.has(s.regId));
+  let createdCount = 0;
+  let emailedCount = 0;
+  const shouldAutoEmail = Boolean(opts?.autoEmail && !settings.underDevelopment);
+  const origin = opts?.appOrigin || getPublicAppOrigin();
+
+  for (const entry of missing) {
+    const now = new Date();
+    const updatedSettings = await db.collection("settings").findOneAndUpdate(
+      { _key: CHRISTMAS_SETTINGS_KEY },
+      { $inc: { ticketSeq: 2 }, $set: { updatedAt: now } },
+      { returnDocument: "after" }
+    );
+    const endSeq = Number((updatedSettings as any)?.ticketSeq || 2);
+    const studentSeq = endSeq - 1;
+    const guardianSeq = endSeq;
+
+    const orderDoc: Omit<ChristmasPassOrder, "_id" | "id"> = {
+      eventKey: CHRISTMAS_EVENT_KEY,
+      orderCode: generateOrderCode(),
+      status: "verified",
+      isComplimentary: true,
+      quantity: 2,
+      attendees: [
+        {
+          id: crypto.randomUUID(),
+          fullName: entry.studentName,
+          role: "student",
+          ticketNumber: formatTicketNumber(studentSeq),
+          ticketToken: generateTicketToken(),
+          checkedIn: false,
+          checkedInAt: null,
+          checkedInBy: null,
+        },
+        {
+          id: crypto.randomUUID(),
+          fullName: entry.parentName,
+          role: "guardian",
+          ticketNumber: formatTicketNumber(guardianSeq),
+          ticketToken: generateTicketToken(),
+          checkedIn: false,
+          checkedInAt: null,
+          checkedInBy: null,
+        },
+      ],
+      buyerEmail: entry.email,
+      buyerContactNumber: entry.phone,
+      pricingTier: "adventure3_free",
+      unitPrice: 0,
+      expectedTotal: 0,
+      amountPaid: 0,
+      paymentMethod: "complimentary",
+      referenceNumber: "",
+      receiptUrl: "",
+      receiptPublicId: "",
+      familyClaim: {
+        matchedBy: "email",
+        lookupChildInput: null,
+        matchedRegistrationId: entry.regId,
+        matchedChildName: entry.studentName,
+        matchedParentName: entry.parentName,
+        program: entry.program,
+      },
+      acknowledgementAccepted: true,
+      confirmationEmailSent: false,
+      confirmationEmailSentAt: null,
+      reviewedBy: actorName,
+      reviewedAt: now,
+      reviewNote: "Complimentary Adventure 3 Student + Guardian Package (excluded from additional pass quota)",
+      submittedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const insertRes = await db.collection("event_passes").insertOne(orderDoc);
+    createdCount += 1;
+
+    if (shouldAutoEmail && entry.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.email)) {
+      try {
+        const orderForEmail = { ...orderDoc, _id: insertRes.insertedId } as ChristmasPassOrder;
+        const emailPayload = await buildPassConfirmationEmail(orderForEmail, settings, origin);
+        const sent = await sendChristmasPassEmail({
+          to: entry.email,
+          subject: getPassConfirmationEmailSubject(orderForEmail),
+          html: emailPayload.html,
+          attachments: emailPayload.attachments,
+        });
+        if (sent) {
+          emailedCount += 1;
+          await db.collection("event_passes").updateOne(
+            { _id: insertRes.insertedId },
+            { $set: { confirmationEmailSent: true, confirmationEmailSentAt: new Date(), updatedAt: new Date() } }
+          );
+        }
+      } catch (emailErr) {
+        console.warn("[syncAdventure3ComplimentaryPasses autoEmail]", emailErr);
+      }
+    }
+  }
+
+  if (createdCount > 0) {
+    await db.collection("audit_log").insertOne({
+      actorName,
+      action: "SYNC_ADV3_COMPLIMENTARY_PASSES",
+      category: "event_passes",
+      targetTitle: "Adventure 3 Free Tickets",
+      details: `Issued 2 free passes (Student + Guardian) for ${createdCount} Adventure 3 student(s) (${createdCount * 2} tickets, excluded from additional pass quota${emailedCount > 0 ? `, auto-emailed ${emailedCount}` : ""})`,
+      createdAt: new Date(),
+    });
+  }
+
+  return {
+    createdCount,
+    totalEligibleStudents: studentMap.size,
+    skippedExistingCount: studentMap.size - createdCount,
+    emailedCount,
+  };
 }
 
 function normalizeNameTokens(value: unknown): string[] {
@@ -438,6 +696,15 @@ export async function buildPassConfirmationEmail(
   return { html, attachments: [] };
 }
 
+export function getPassConfirmationEmailSubject(order: ChristmasPassOrder): string {
+  const ticketNumbers = order.attendees.map((a) => a.ticketNumber).filter(Boolean).join(", ");
+  if (order.isComplimentary || order.pricingTier === "adventure3_free") {
+    const child = order.familyClaim?.matchedChildName || "Adventure 3 Student";
+    return `🎟️ Free Christmas Party Passes for ${child} (${ticketNumbers}) — Dec 19 · Merry Explorers`;
+  }
+  return `🎟️ Confirmed Christmas Party Pass (${ticketNumbers}) — December 19 · Merry Explorers`;
+}
+
 export function buildPassConfirmationEmailHtml(
   order: ChristmasPassOrder,
   settings: ChristmasPassSettings,
@@ -447,10 +714,12 @@ export function buildPassConfirmationEmailHtml(
   const eventTitle = settings.eventTitle || "Merry Explorers Christmas Party";
   const eventTime = settings.eventTime || "To be announced";
   const eventVenue = settings.eventVenue || "Merry Explorers Center, Caloocan";
-  const tierLabel =
-    order.pricingTier === "adventure3"
-      ? `Adventure 3 Family Rate (${peso(order.unitPrice)}/pass)`
-      : `Standard Guest Rate (${peso(order.unitPrice)}/pass)`;
+  const isComplimentary = Boolean(order.isComplimentary || order.pricingTier === "adventure3_free");
+  const tierLabel = isComplimentary
+    ? "Adventure 3 Complimentary Package (Free — 1 Student + 1 Guardian)"
+    : order.pricingTier === "adventure3"
+    ? `Adventure 3 Family Rate (${peso(order.unitPrice)}/pass)`
+    : `Standard Guest Rate (${peso(order.unitPrice)}/pass)`;
 
   const primaryToken = order.attendees.find((a) => a.ticketToken)?.ticketToken || "";
   const virtualTicketWalletUrl = primaryToken
@@ -463,6 +732,12 @@ export function buildPassConfirmationEmailHtml(
       const individualUrl = att.ticketToken
         ? `${origin}/christmas-party/ticket/${att.ticketToken}`
         : "";
+      const roleLabel =
+        att.role === "student"
+          ? "🎓 Student Pass"
+          : att.role === "guardian"
+          ? "👨‍👩‍👧 Guardian Pass"
+          : "Registered Attendee";
       return `
       <tr style="background:${idx % 2 === 0 ? "#fffef5" : "#ffffff"};">
         <td style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
@@ -472,7 +747,7 @@ export function buildPassConfirmationEmailHtml(
         </td>
         <td style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
           <p style="margin:0;font-size:15px;font-weight:900;color:#002f76;">${esc(att.fullName)}</p>
-          <p style="margin:2px 0 0;font-size:11px;color:#64748b;font-weight:600;">Registered Attendee</p>
+          <p style="margin:2px 0 0;font-size:11px;color:#64748b;font-weight:700;">${esc(roleLabel)}</p>
         </td>
         ${
           individualUrl && order.attendees.length > 1
@@ -513,17 +788,27 @@ export function buildPassConfirmationEmailHtml(
       </p>
     </div>`;
 
-  const detailRows: [string, string][] = [
-    ["Order Code", order.orderCode],
-    ["Event", `${eventTitle} (December 19, 2026)`],
-    ["Time", eventTime],
-    ["Venue", eventVenue],
-    ["Pass Rate", tierLabel],
-    ["Passes Issued", `${order.quantity} Adult Pass${order.quantity > 1 ? "es" : ""}`],
-    ["Payment Method", METHOD_LABELS[order.paymentMethod] || order.paymentMethod.toUpperCase()],
-    ["Reference No.", order.referenceNumber || "—"],
-    ["Total Paid", peso(order.amountPaid)],
-  ];
+  const detailRows: [string, string][] = isComplimentary
+    ? [
+        ["Order Code", order.orderCode],
+        ["Event", `${eventTitle} (December 19, 2026)`],
+        ["Time", eventTime],
+        ["Venue", eventVenue],
+        ["Pass Package", tierLabel],
+        ["Included Passes", "1 Student Pass + 1 Guardian Pass (2 Total)"],
+        ["Fee", "FREE (Included with Adventure 3 Enrollment)"],
+      ]
+    : [
+        ["Order Code", order.orderCode],
+        ["Event", `${eventTitle} (December 19, 2026)`],
+        ["Time", eventTime],
+        ["Venue", eventVenue],
+        ["Pass Rate", tierLabel],
+        ["Passes Issued", `${order.quantity} Adult Pass${order.quantity > 1 ? "es" : ""}`],
+        ["Payment Method", METHOD_LABELS[order.paymentMethod] || order.paymentMethod.toUpperCase()],
+        ["Reference No.", order.referenceNumber || "—"],
+        ["Total Paid", peso(order.amountPaid)],
+      ];
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -566,7 +851,11 @@ export function buildPassConfirmationEmailHtml(
           <tr>
             <td style="padding:32px 32px 28px;">
               <p style="margin:0 0 18px;font-size:14.5px;color:#334155;line-height:1.65;">
-                Thank you for completing your payment! Your additional adult pass${order.quantity > 1 ? "es are" : " is"} now <strong>verified and confirmed</strong>. Please save this email and present your Ticket # below on December 19.
+                ${
+                  isComplimentary
+                    ? `Hooray! Because <strong>${esc(order.familyClaim?.matchedChildName || "your child")}</strong> is enrolled in <strong>Adventure 3</strong>, here are your <strong>2 complimentary Christmas Party tickets (1 Student + 1 Guardian)</strong>.`
+                    : `Thank you for completing your payment! Your additional adult pass${order.quantity > 1 ? "es are" : " is"} now <strong>verified and confirmed</strong>.`
+                } Please save this email and present your Ticket # below on December 19.
               </p>
 
               <!-- Ticket Cards -->

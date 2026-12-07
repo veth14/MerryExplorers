@@ -3,6 +3,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/auth-guard";
 import { ObjectId } from "mongodb";
 import { getAdventureCycleTimeline, getProgramAdventureSetting, getRegistrationAdventureNumber } from "@/lib/adventure-cycle";
+import { getPublicAppOrigin, syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
 
 export const dynamic = "force-dynamic";
 
@@ -369,6 +370,7 @@ export async function PUT(request: Request) {
     updateFields.updatedAt = new Date();
 
     let studentIdStr = id;
+    let resolvedAdventureNumber = Number(adventureNumber ?? studentDoc?.adventureNumber ?? 0);
 
     if (studentDoc) {
       await db.collection("students").updateOne(
@@ -411,6 +413,7 @@ export async function PUT(request: Request) {
 
         const ins = await db.collection("students").insertOne(newStudentDoc);
         studentIdStr = ins.insertedId.toString();
+        resolvedAdventureNumber = Number(newStudentDoc.adventureNumber ?? 0);
       }
     }
 
@@ -502,6 +505,13 @@ export async function PUT(request: Request) {
       }
     }
 
+    if (resolvedAdventureNumber === 3) {
+      await syncAdventure3ComplimentaryPasses(db, auth.user.email || "Admin", {
+        autoEmail: true,
+        appOrigin: getPublicAppOrigin(request.url),
+      }).catch(() => {});
+    }
+
     return NextResponse.json({
       success: true,
       message: "Student and family contact information updated successfully",
@@ -577,6 +587,12 @@ export async function POST(request: Request) {
     };
 
     const result = await db.collection("students").insertOne(studentDoc);
+    if (Number(studentDoc.adventureNumber) === 3) {
+      await syncAdventure3ComplimentaryPasses(db, auth.user.email || "Admin", {
+        autoEmail: true,
+        appOrigin: getPublicAppOrigin(request.url),
+      }).catch(() => {});
+    }
     return NextResponse.json({
       success: true,
       message: "Student created successfully",

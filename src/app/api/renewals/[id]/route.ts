@@ -10,6 +10,7 @@ import {
   normName,
   totalPaid,
 } from "@/lib/renewals";
+import { getPublicAppOrigin, syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
 
 export const dynamic = "force-dynamic";
 
@@ -153,7 +154,13 @@ export async function PATCH(
         { $push: { balancePayments: entry } as any, $set }
       );
 
-      if (downpaymentMet) await syncFamilyStatus(db, reg, "confirmed");
+      if (downpaymentMet) {
+        await syncFamilyStatus(db, reg, "confirmed");
+        await syncAdventure3ComplimentaryPasses(db, "Renewal Payment Confirmed", {
+          autoEmail: true,
+          appOrigin: getPublicAppOrigin(request.url),
+        }).catch(() => {});
+      }
 
       return NextResponse.json({
         success: true,
@@ -196,6 +203,12 @@ export async function PATCH(
 
     await db.collection("student_registrations").updateOne({ _id }, { $set });
     await syncFamilyStatus(db, reg, targetStatus);
+    if (targetStatus === "confirmed") {
+      await syncAdventure3ComplimentaryPasses(db, "Renewal Approved", {
+        autoEmail: true,
+        appOrigin: getPublicAppOrigin(request.url),
+      }).catch(() => {});
+    }
 
     return NextResponse.json({ success: true, newStatus: targetStatus });
   } catch (error: any) {

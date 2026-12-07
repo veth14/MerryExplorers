@@ -142,6 +142,8 @@ async function getChristmasPassSummary(): Promise<ChristmasPassBannerSummary | n
       .find(
         {
           eventKey: CHRISTMAS_EVENT_KEY,
+          isComplimentary: { $ne: true },
+          pricingTier: { $ne: "adventure3_free" },
           status: { $in: ["pending_verification", "verifying", "verified"] },
         },
         { projection: { quantity: 1 } }

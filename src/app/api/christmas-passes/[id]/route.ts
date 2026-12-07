@@ -11,6 +11,7 @@ import {
   ensureChristmasPassSettings,
   formatTicketNumber,
   generateTicketToken,
+  getPassConfirmationEmailSubject,
   getPublicAppOrigin,
   reconcilePassQuota,
   sendChristmasPassEmail,
@@ -116,7 +117,7 @@ export async function PATCH(
           );
           emailSent = await sendChristmasPassEmail({
             to: verifiedOrder.buyerEmail,
-            subject: `🎟️ Confirmed Christmas Party Pass (${ticketNumbers}) — December 19 · Merry Explorers`,
+            subject: getPassConfirmationEmailSubject(verifiedOrder),
             html: emailPayload.html,
             attachments: emailPayload.attachments,
           });
@@ -186,7 +187,7 @@ export async function PATCH(
       );
       const emailSent = await sendChristmasPassEmail({
         to: order.buyerEmail,
-        subject: `🎟️ Confirmed Christmas Party Pass (${ticketNumbers}) — December 19 · Merry Explorers`,
+        subject: getPassConfirmationEmailSubject(orderWithTokens),
         html: emailPayload.html,
         attachments: emailPayload.attachments,
       });
