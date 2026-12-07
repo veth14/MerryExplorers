@@ -9,7 +9,8 @@ export type VirtualTicketData = {
   orderCode: string;
   status: string;
   isComplimentary?: boolean;
-  pricingTier: "adventure3" | "regular" | "adventure3_free" | string;
+  complimentarySource?: string | null;
+  pricingTier: "adventure3" | "regular" | "adventure3_free" | "complimentary" | string;
   unitPrice: number;
   reviewNote?: string | null;
   attendee: {
@@ -211,10 +212,12 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
                   )}
 
                   <span className="rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-[10.5px] font-extrabold text-white">
-                    {ticket.pricingTier === "adventure3_free" || ticket.isComplimentary
+                    {ticket.pricingTier === "adventure3_free" || ticket.pricingTier === "complimentary" || ticket.isComplimentary
                       ? ticket.attendee.role === "student"
                         ? "🎓 Student · Free"
-                        : "👨‍👩‍👧 Guardian · Free"
+                        : ticket.attendee.role === "guardian"
+                        ? "👨‍👩‍👧 Guardian · Free"
+                        : "🎁 Complimentary · Free"
                       : ticket.pricingTier === "adventure3"
                       ? `Adv 3 Family · ₱${ticket.unitPrice}`
                       : `Guest Pass · ₱${ticket.unitPrice}`}
@@ -236,7 +239,15 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
                     {ticket.attendee.role === "student"
                       ? "Enrolled Adventure 3 Student"
                       : ticket.attendee.role === "guardian"
-                      ? "Registered Adventure 3 Guardian"
+                      ? ticket.complimentarySource === "ballet"
+                        ? "Ballet Complimentary Guardian"
+                        : ticket.complimentarySource === "custom"
+                        ? "Complimentary Guardian"
+                        : "Registered Adventure 3 Guardian"
+                      : ticket.complimentarySource === "ballet"
+                      ? "Ballet Complimentary Guest"
+                      : ticket.isComplimentary || ticket.pricingTier === "complimentary"
+                      ? "Complimentary Adult Guest"
                       : "Registered Adult Attendee"}
                   </p>
                   <h2 className="font-fredoka text-[25px] sm:text-[27px] font-bold text-[#0b2a82] leading-tight break-words">

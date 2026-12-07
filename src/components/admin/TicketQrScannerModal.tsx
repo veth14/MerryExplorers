@@ -502,10 +502,12 @@ export function TicketQrScannerModal({
                   {result.pricingTier && (
                     <span>
                       ·{" "}
-                      {result.pricingTier === "adventure3_free" || result.isComplimentary
+                      {result.pricingTier === "adventure3_free" || result.pricingTier === "complimentary" || result.isComplimentary
                         ? result.attendee?.role === "student"
-                          ? "🎓 Student Pass · Adv 3 Free (₱0)"
-                          : "👨‍👩‍👧 Guardian Pass · Adv 3 Free (₱0)"
+                          ? "🎓 Student Pass · Complimentary (₱0)"
+                          : result.attendee?.role === "guardian"
+                          ? "👨‍👩‍👧 Guardian Pass · Complimentary (₱0)"
+                          : "🎁 Complimentary Pass (₱0)"
                         : result.pricingTier === "adventure3"
                         ? `Adventure 3 Family (₱${result.unitPrice})`
                         : `Regular Guest (₱${result.unitPrice})`}

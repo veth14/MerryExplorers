@@ -69,7 +69,12 @@ export async function POST(request: Request) {
       orderId: order._id?.toString() || "",
       orderCode: order.orderCode,
       status: order.status,
-      isComplimentary: Boolean(order.isComplimentary || order.pricingTier === "adventure3_free"),
+      isComplimentary: Boolean(
+        order.isComplimentary ||
+          order.pricingTier === "adventure3_free" ||
+          order.pricingTier === "complimentary"
+      ),
+      complimentarySource: order.complimentarySource || null,
       pricingTier: order.pricingTier,
       unitPrice: order.unitPrice,
       matchedChildName: order.familyClaim?.matchedChildName || null,

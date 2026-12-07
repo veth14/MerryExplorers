@@ -57,7 +57,12 @@ export async function GET(
           orderId: order._id?.toString() || "",
           orderCode: order.orderCode,
           status: order.status,
-          isComplimentary: Boolean(order.isComplimentary || order.pricingTier === "adventure3_free"),
+          isComplimentary: Boolean(
+            order.isComplimentary ||
+              order.pricingTier === "adventure3_free" ||
+              order.pricingTier === "complimentary"
+          ),
+          complimentarySource: order.complimentarySource || null,
           pricingTier: order.pricingTier,
           unitPrice: order.unitPrice,
           reviewNote: order.status === "voided" || order.status === "rejected" ? order.reviewNote || null : null,

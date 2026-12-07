@@ -1,13 +1,24 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { AppShell } from "@/components/app-shell";
 import { TicketQrScannerModal } from "@/components/admin/TicketQrScannerModal";
 import { useAuth } from "@/lib/auth-context";
 import { swrFetcher, SWR_ADMIN_CONFIG } from "@/lib/swr-fetcher";
+import { readReceipt } from "@/lib/receipt-ocr";
 import type { ChristmasPassOrder } from "@/lib/event-passes";
+
+type EnrolledFamilyOption = {
+  id: string;
+  childName: string;
+  parentName: string;
+  email: string;
+  phone: string;
+  program: string;
+  adventureNumber: number | null;
+};
 
 type AdminSummary = {
   eventTitle: string;
@@ -50,8 +61,24 @@ const METHOD_LABEL: Record<string, string> = {
   gcash: "GCash",
   bpi: "BPI",
   "mari-bank": "Mari Bank",
-  complimentary: "Adv 3 Free",
+  cash: "Cash (Admin)",
+  complimentary: "Complimentary",
 };
+
+function isComplimentaryPass(o: ChristmasPassOrder): boolean {
+  return Boolean(o.isComplimentary || o.pricingTier === "adventure3_free" || o.pricingTier === "complimentary");
+}
+
+function getComplimentaryBadgeText(o: ChristmasPassOrder): { pill: string; sub: string } {
+  const prog = String(o.complimentarySource || o.familyClaim?.program || "").toLowerCase();
+  if (prog === "ballet") {
+    return { pill: "🩰 Ballet Free · ₱0", sub: "2 Guardians / Guests · Performer Free" };
+  }
+  if (prog === "custom") {
+    return { pill: "🎁 Complimentary · ₱0", sub: `Admin Issued (${o.quantity}×) · Not in quota` };
+  }
+  return { pill: "🎓 Adv 3 Free · ₱0", sub: "Student + Guardian · Not in quota" };
+}
 
 function fmtDateTime(value?: string | Date | null) {
   if (!value) return "—";
@@ -74,6 +101,7 @@ export default function AdminEventPassesPage() {
   const [selectedOrder, setSelectedOrder] = useState<ChristmasPassOrder | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [issueOpen, setIssueOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
 
@@ -90,10 +118,12 @@ export default function AdminEventPassesPage() {
     success: boolean;
     summary: AdminSummary;
     orders: ChristmasPassOrder[];
+    enrolledFamilies?: EnrolledFamilyOption[];
   }>("/api/christmas-passes?scope=admin", swrFetcher, SWR_ADMIN_CONFIG);
 
   const summary = data?.summary;
   const orders = useMemo(() => data?.orders ?? [], [data?.orders]);
+  const enrolledFamilies = useMemo(() => data?.enrolledFamilies ?? [], [data?.enrolledFamilies]);
 
   async function authedFetch(url: string, init: RequestInit) {
     if (!user) throw new Error("Your session has expired. Please sign in again.");
@@ -223,14 +253,14 @@ export default function AdminEventPassesPage() {
       if (action === "sync") {
         showToast(
           json.createdCount > 0
-            ? `🎓 Issued 2 free passes each for ${json.createdCount} Adventure 3 student(s) (not counted in paid quota)!`
-            : `✅ All ${json.totalEligibleStudents} enrolled Adventure 3 student(s) already have their 2 free passes.`
+            ? `🎓 Issued 2 free passes each for ${json.createdCount} Adventure 3 / Ballet student(s) (not counted in paid quota)!`
+            : `✅ All ${json.totalEligibleStudents} eligible Adventure 3 / Ballet student(s) already have their 2 free passes.`
         );
       } else {
         showToast(
           json.sentCount > 0
-            ? `📧 Sent free pass confirmation emails to ${json.sentCount} Adventure 3 family(ies)!`
-            : "ℹ️ No pending unsent Adventure 3 free pass emails."
+            ? `📧 Sent free pass confirmation emails to ${json.sentCount} family(ies)!`
+            : "ℹ️ No pending unsent complimentary pass emails."
         );
       }
       await mutate();
@@ -242,11 +272,10 @@ export default function AdminEventPassesPage() {
   }
 
   const counts = useMemo(() => {
-    const isFree = (o: ChristmasPassOrder) => Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
     return {
       pending_verification: orders.filter((o) => o.status === "pending_verification").length,
       verified: orders.filter((o) => o.status === "verified").length,
-      adv3_free: orders.filter((o) => o.status === "verified" && isFree(o)).length,
+      adv3_free: orders.filter((o) => o.status === "verified" && isComplimentaryPass(o)).length,
       all: orders.length,
       archived: orders.filter((o) => o.status === "rejected" || o.status === "voided").length,
     };
@@ -255,7 +284,7 @@ export default function AdminEventPassesPage() {
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
-      const isFree = Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
+      const isFree = isComplimentaryPass(o);
       if (tab === "pending_verification" && o.status !== "pending_verification") return false;
       if (tab === "verified" && o.status !== "verified") return false;
       if (tab === "adv3_free" && !(o.status === "verified" && isFree)) return false;
@@ -281,14 +310,14 @@ export default function AdminEventPassesPage() {
     const rows = [["Ticket #", "Attendee Name", "Pass Role", "Checked In", "Rate Tier", "Unit Price", "Counts in Quota", "Order Code", "Buyer Email", "Contact Number", "Reference No."]];
     for (const o of orders) {
       if (o.status !== "verified") continue;
-      const isFree = Boolean(o.isComplimentary || o.pricingTier === "adventure3_free");
+      const isFree = isComplimentaryPass(o);
       for (const att of o.attendees) {
         rows.push([
           att.ticketNumber || "",
           att.fullName,
           att.role === "student" ? "Student" : att.role === "guardian" ? "Guardian" : "Adult Guest",
           att.checkedIn ? "Yes" : "No",
-          isFree ? "Adv 3 Free (Student + Guardian)" : o.pricingTier === "adventure3" ? "Adventure 3 Family" : "Regular Guest",
+          isFree ? getComplimentaryBadgeText(o).pill : o.pricingTier === "adventure3" ? "Adventure 3 Family" : "Regular Guest",
           String(o.unitPrice),
           isFree ? "No" : "Yes",
           o.orderCode,
@@ -324,6 +353,14 @@ export default function AdminEventPassesPage() {
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIssueOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0033A0] hover:bg-[#002270] px-4 py-2 text-[12.5px] font-black text-white shadow-sm cursor-pointer"
+          >
+            <span>➕</span>
+            <span>Add Tickets</span>
+          </button>
           <button
             type="button"
             onClick={() => setScannerOpen(true)}
@@ -367,7 +404,7 @@ export default function AdminEventPassesPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-[12.5px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer disabled:opacity-50"
           >
             <span>🎓</span>
-            <span>Sync Adv 3 Free Passes</span>
+            <span>Sync Adv 3 &amp; Ballet Free</span>
           </button>
           {(summary?.complimentaryUnsentEmails ?? 0) > 0 && (
             <button
@@ -377,7 +414,7 @@ export default function AdminEventPassesPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0033A0] hover:bg-[#002270] px-3.5 py-2 text-[12.5px] font-bold text-white shadow-xs cursor-pointer disabled:opacity-50"
             >
               <span>✉️</span>
-              <span>Email Unsent Adv 3 ({summary?.complimentaryUnsentEmails})</span>
+              <span>Email Unsent Free ({summary?.complimentaryUnsentEmails})</span>
             </button>
           )}
         </div>
@@ -432,10 +469,10 @@ export default function AdminEventPassesPage() {
         </div>
 
         <div className="rounded-2xl bg-white border border-[#dde6f5] p-4 shadow-xs">
-          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Free Adv 3 Passes</p>
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">Complimentary Passes</p>
           <p className="mt-1 text-[24px] font-black text-indigo-700">{summary?.complimentaryPasses ?? 0}</p>
           <p className="text-[11.5px] font-semibold text-[#64748b] mt-0.5">
-            {summary?.complimentaryStudents ?? 0} students × 2 (Student + Guardian)
+            {summary?.complimentaryStudents ?? 0} families · Adv 3 &amp; Ballet Free
           </p>
         </div>
 
@@ -466,7 +503,7 @@ export default function AdminEventPassesPage() {
               [
                 { id: "pending_verification", label: `Pending Review (${counts.pending_verification})` },
                 { id: "verified", label: `All Verified (${counts.verified})` },
-                { id: "adv3_free", label: `🎓 Adv 3 Free (${counts.adv3_free})` },
+                { id: "adv3_free", label: `🎁 Complimentary (${counts.adv3_free})` },
                 { id: "all", label: `All Orders (${counts.all})` },
                 { id: "archived", label: `Rejected / Voided (${counts.archived})` },
               ] as const
@@ -575,15 +612,20 @@ export default function AdminEventPassesPage() {
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        {order.pricingTier === "adventure3_free" || order.isComplimentary ? (
-                          <div>
-                            <span className="inline-block rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800">
-                              🎓 Adv 3 Free · ₱0
-                            </span>
-                            <p className="text-[10.5px] font-semibold text-[#64748b] mt-1">
-                              Student + Guardian · Not in quota
-                            </p>
-                          </div>
+                        {isComplimentaryPass(order) ? (
+                          (() => {
+                            const comp = getComplimentaryBadgeText(order);
+                            return (
+                              <div>
+                                <span className="inline-block rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800">
+                                  {comp.pill}
+                                </span>
+                                <p className="text-[10.5px] font-semibold text-[#64748b] mt-1">
+                                  {comp.sub}
+                                </p>
+                              </div>
+                            );
+                          })()
                         ) : order.pricingTier === "adventure3" ? (
                           <div>
                             <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
@@ -603,7 +645,7 @@ export default function AdminEventPassesPage() {
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        {order.isComplimentary || order.pricingTier === "adventure3_free" ? (
+                        {isComplimentaryPass(order) ? (
                           <div>
                             <p className="font-black text-indigo-700">
                               FREE (₱0){" "}
@@ -663,8 +705,8 @@ export default function AdminEventPassesPage() {
             <div className="px-6 py-4 bg-gradient-to-r from-[#002f76] to-[#0050d5] text-white flex items-center justify-between">
               <div>
                 <p className="text-[10.5px] font-extrabold uppercase tracking-widest text-white/75">
-                  {selectedOrder.isComplimentary || selectedOrder.pricingTier === "adventure3_free"
-                    ? "Adventure 3 Complimentary Passes (Excluded from Paid Quota)"
+                  {isComplimentaryPass(selectedOrder)
+                    ? `${getComplimentaryBadgeText(selectedOrder).pill} (Excluded from Paid Quota)`
                     : "Christmas Party Adult Pass Order"}
                 </p>
                 <h3 className="text-[19px] font-black flex items-center gap-2">
@@ -691,23 +733,29 @@ export default function AdminEventPassesPage() {
                   <span className="font-extrabold text-[#002f76]">Pricing &amp; Family Verification</span>
                   <span
                     className={`rounded-full px-3 py-0.5 text-[11px] font-black border ${
-                      selectedOrder.pricingTier === "adventure3_free" || selectedOrder.isComplimentary
+                      isComplimentaryPass(selectedOrder)
                         ? "bg-indigo-50 text-indigo-800 border-indigo-300"
                         : selectedOrder.pricingTier === "adventure3"
                         ? "bg-emerald-50 text-emerald-800 border-emerald-300"
                         : "bg-slate-100 text-slate-700 border-slate-300"
                     }`}
                   >
-                    {selectedOrder.pricingTier === "adventure3_free" || selectedOrder.isComplimentary
-                      ? "Adventure 3 Free Package · ₱0 (Not in Quota)"
+                    {isComplimentaryPass(selectedOrder)
+                      ? `${getComplimentaryBadgeText(selectedOrder).pill} (Not in Quota)`
                       : selectedOrder.pricingTier === "adventure3"
                       ? `Adventure 3 Family Rate · ₱${selectedOrder.unitPrice}`
                       : `Standard Guest Rate · ₱${selectedOrder.unitPrice}`}
                   </span>
                 </div>
-                {(selectedOrder.pricingTier === "adventure3" || selectedOrder.pricingTier === "adventure3_free" || selectedOrder.isComplimentary) && (
+                {(selectedOrder.pricingTier === "adventure3" || isComplimentaryPass(selectedOrder)) && (
                   <p className="text-[12.5px] text-emerald-800 font-semibold">
-                    {selectedOrder.isComplimentary ? "Enrolled Adventure 3 Student" : `Matched via ${selectedOrder.familyClaim?.matchedBy}`}
+                    {isComplimentaryPass(selectedOrder)
+                      ? selectedOrder.complimentarySource === "ballet" || selectedOrder.familyClaim?.program === "ballet"
+                        ? "Enrolled Ballet Performer (2 Complimentary Passes)"
+                        : selectedOrder.complimentarySource === "custom"
+                        ? "Admin Complimentary Issuance"
+                        : "Enrolled Adventure 3 Student"
+                      : `Matched via ${selectedOrder.familyClaim?.matchedBy}`}
                     {selectedOrder.familyClaim?.matchedChildName && ` · Student: ${selectedOrder.familyClaim.matchedChildName}`}
                     {selectedOrder.familyClaim?.matchedParentName && ` (Guardian: ${selectedOrder.familyClaim.matchedParentName})`}
                   </p>
@@ -963,8 +1011,7 @@ export default function AdminEventPassesPage() {
                     className="rounded-xl bg-[#0033A0] hover:bg-[#002270] text-white px-4 py-2.5 text-[13px] font-bold cursor-pointer disabled:opacity-50"
                   >
                     📧{" "}
-                    {(selectedOrder.isComplimentary || selectedOrder.pricingTier === "adventure3_free") &&
-                    !selectedOrder.confirmationEmailSent
+                    {isComplimentaryPass(selectedOrder) && !selectedOrder.confirmationEmailSent
                       ? "Send Free Pass Email"
                       : "Resend Ticket Email"}
                   </button>
@@ -1030,7 +1077,676 @@ export default function AdminEventPassesPage() {
           busy={busy}
         />
       )}
+
+      {/* Admin Add / Issue Tickets Modal */}
+      {issueOpen && (
+        <IssuePassesModal
+          summary={summary}
+          enrolledFamilies={enrolledFamilies}
+          authedFetch={authedFetch}
+          actorName={userProfile?.fullName || user?.email || "Admin"}
+          onClose={() => setIssueOpen(false)}
+          onSuccess={async (msg) => {
+            showToast(msg);
+            await mutate();
+          }}
+        />
+      )}
     </AppShell>
+  );
+}
+
+type IssueAttendeeInput = { fullName: string; role: "student" | "guardian" | "adult_guest" };
+
+/** Builds default attendee rows for a complimentary source; Ballet excludes the performing student and grants 2 Guardian/Guest passes. */
+function buildDefaultComplimentaryAttendees(
+  src: "ballet" | "adventure3" | "custom",
+  fam?: EnrolledFamilyOption
+): IssueAttendeeInput[] {
+  if (src === "ballet") {
+    return [
+      { fullName: fam?.parentName || "", role: "guardian" },
+      { fullName: "", role: "guardian" },
+    ];
+  }
+  if (src === "adventure3") {
+    return fam
+      ? [
+          { fullName: fam.childName, role: "student" },
+          { fullName: fam.parentName || `${fam.childName}'s Guardian`, role: "guardian" },
+        ]
+      : [
+          { fullName: "", role: "student" },
+          { fullName: "", role: "guardian" },
+        ];
+  }
+  return [{ fullName: fam?.parentName || "", role: "adult_guest" }];
+}
+
+function IssuePassesModal({
+  summary,
+  enrolledFamilies,
+  authedFetch,
+  actorName,
+  onClose,
+  onSuccess,
+}: {
+  summary?: AdminSummary;
+  enrolledFamilies: EnrolledFamilyOption[];
+  authedFetch: (url: string, init: RequestInit) => Promise<Response>;
+  actorName: string;
+  onClose: () => void;
+  onSuccess: (message: string) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<"complimentary" | "paid">("complimentary");
+  const [complimentarySource, setComplimentarySource] = useState<"ballet" | "adventure3" | "custom">("ballet");
+  const [selectedFamilyId, setSelectedFamilyId] = useState("");
+  const [attendees, setAttendees] = useState<IssueAttendeeInput[]>(() =>
+    buildDefaultComplimentaryAttendees("ballet")
+  );
+  const [buyerEmail, setBuyerEmail] = useState("");
+  const [buyerContactNumber, setBuyerContactNumber] = useState("");
+  const [pricingTier, setPricingTier] = useState<"adventure3" | "regular" | "custom">("adventure3");
+  const [customUnitPrice, setCustomUnitPrice] = useState("550");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "gcash" | "bpi" | "mari-bank">("cash");
+  const [amountPaid, setAmountPaid] = useState(String((summary?.adv3Price ?? 550) * 2));
+  const [referenceNumber, setReferenceNumber] = useState("");
+  const [receiptBase64, setReceiptBase64] = useState("");
+  const [receiptName, setReceiptName] = useState("");
+  const [ocrScanning, setOcrScanning] = useState(false);
+  const [bypassQuota, setBypassQuota] = useState(false);
+  const [issueVerified, setIssueVerified] = useState(true);
+  const [sendEmail, setSendEmail] = useState(false);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const receiptInputRef = useRef<HTMLInputElement>(null);
+
+  const adv3Price = summary?.adv3Price ?? 550;
+  const regularPrice = summary?.regularPrice ?? 600;
+  const resolvedUnitPrice =
+    mode === "complimentary"
+      ? 0
+      : pricingTier === "adventure3"
+      ? adv3Price
+      : pricingTier === "regular"
+      ? regularPrice
+      : Math.max(0, Number(customUnitPrice) || 0);
+  const expectedTotal = Math.round(resolvedUnitPrice * attendees.length * 100) / 100;
+
+  function applyFamilyPick(familyId: string) {
+    setSelectedFamilyId(familyId);
+    const fam = enrolledFamilies.find((f) => f.id === familyId);
+    if (!fam) return;
+    let nextSource = complimentarySource;
+    if (fam.program.toLowerCase() === "ballet") {
+      nextSource = "ballet";
+      setComplimentarySource("ballet");
+    }
+    setBuyerEmail(fam.email || "");
+    setBuyerContactNumber(fam.phone || "");
+    if (fam.email) setSendEmail(true);
+    if (mode === "complimentary") {
+      setAttendees(buildDefaultComplimentaryAttendees(nextSource, fam));
+    } else {
+      setAttendees([{ fullName: fam.parentName || "", role: "adult_guest" }]);
+      setPricingTier("adventure3");
+      setAmountPaid(String(adv3Price));
+    }
+  }
+
+  function handleModeSwitch(nextMode: "complimentary" | "paid") {
+    setMode(nextMode);
+    setError("");
+    if (nextMode === "complimentary") {
+      const fam = enrolledFamilies.find((f) => f.id === selectedFamilyId);
+      setAttendees(buildDefaultComplimentaryAttendees(complimentarySource, fam));
+    } else {
+      setAttendees([{ fullName: "", role: "adult_guest" }]);
+      const unit = pricingTier === "adventure3" ? adv3Price : regularPrice;
+      setAmountPaid(String(unit));
+    }
+  }
+
+  function handleComplimentarySourceSwitch(src: "ballet" | "adventure3" | "custom") {
+    setComplimentarySource(src);
+    const fam = enrolledFamilies.find((f) => f.id === selectedFamilyId);
+    if (src === "ballet") {
+      setAttendees((prev) => {
+        const isOnlyChildOrBlank = prev.every(
+          (a) => !a.fullName.trim() || (fam && a.fullName.trim() === fam.childName) || a.role === "student"
+        );
+        if (fam || isOnlyChildOrBlank) {
+          return buildDefaultComplimentaryAttendees("ballet", fam);
+        }
+        return [
+          { fullName: prev[0]?.role === "student" ? "" : prev[0]?.fullName || "", role: "guardian" },
+          { fullName: prev[1]?.fullName || "", role: prev[1]?.role === "adult_guest" ? "adult_guest" : "guardian" },
+        ];
+      });
+    } else if (src === "adventure3") {
+      if (fam) {
+        setAttendees(buildDefaultComplimentaryAttendees("adventure3", fam));
+      } else {
+        setAttendees((prev) =>
+          prev.length >= 2
+            ? prev.map((a, idx) =>
+                idx === 0 ? { ...a, role: "student" } : idx === 1 ? { ...a, role: "guardian" } : a
+              )
+            : buildDefaultComplimentaryAttendees("adventure3")
+        );
+      }
+    } else if (src === "custom" && attendees.every((a) => !a.fullName.trim())) {
+      setAttendees(buildDefaultComplimentaryAttendees("custom", fam));
+    }
+  }
+
+  function updateQuantity(delta: 1 | -1, indexToRemove?: number) {
+    let next = attendees;
+    if (delta === 1 && attendees.length < 5) {
+      next = [...attendees, { fullName: "", role: mode === "complimentary" ? "guardian" : "adult_guest" }];
+    } else if (delta === -1 && attendees.length > 1) {
+      next = attendees.filter((_, idx) => idx !== (indexToRemove ?? attendees.length - 1));
+    } else {
+      return;
+    }
+    setAttendees(next);
+    if (mode === "paid") {
+      setAmountPaid(String(Math.round(resolvedUnitPrice * next.length * 100) / 100));
+    }
+  }
+
+  async function handleReceiptPick(file: File | undefined) {
+    if (!file || !file.type.startsWith("image/")) return;
+    setError("");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const rawUrl = reader.result as string;
+      const compressedUrl = await new Promise<string>((resolve) => {
+        const img = new Image();
+        img.onerror = () => resolve(rawUrl);
+        img.onload = () => {
+          const MAX_DIM = 1400;
+          const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          resolve(ctx ? (ctx.drawImage(img, 0, 0, canvas.width, canvas.height), canvas.toDataURL("image/jpeg", 0.78)) : rawUrl);
+        };
+        img.src = rawUrl;
+      });
+      setReceiptBase64(compressedUrl);
+      setReceiptName(file.name);
+      setOcrScanning(true);
+      try {
+        const res = await readReceipt(file, compressedUrl);
+        if (res.reference) setReferenceNumber(res.reference);
+        if (res.amount && res.amount > 0) setAmountPaid(String(res.amount));
+        if (res.method) setPaymentMethod(res.method);
+      } catch {
+        // non-fatal
+      } finally {
+        setOcrScanning(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      const pickedFamily = enrolledFamilies.find((f) => f.id === selectedFamilyId);
+      const res = await authedFetch("/api/christmas-passes", {
+        method: "POST",
+        body: JSON.stringify({
+          adminIssue: true,
+          actorName,
+          mode,
+          complimentarySource: mode === "complimentary" ? complimentarySource : undefined,
+          attendees,
+          buyerEmail: buyerEmail.trim(),
+          buyerContactNumber: buyerContactNumber.trim(),
+          pricingTier: mode === "paid" ? pricingTier : undefined,
+          customUnitPrice: mode === "paid" && pricingTier === "custom" ? Number(customUnitPrice) : undefined,
+          paymentMethod: mode === "paid" ? paymentMethod : undefined,
+          amountPaid: mode === "paid" ? Number(amountPaid) : 0,
+          referenceNumber: mode === "paid" ? referenceNumber.trim() : "",
+          receiptBase64: mode === "paid" && receiptBase64 ? receiptBase64 : undefined,
+          bypassQuota: mode === "paid" ? bypassQuota : false,
+          issueVerified,
+          sendEmail: issueVerified && sendEmail,
+          note: note.trim(),
+          familyClaim: pickedFamily
+            ? {
+                matchedRegistrationId: pickedFamily.id,
+                matchedChildName: pickedFamily.childName,
+                matchedParentName: pickedFamily.parentName,
+                program: pickedFamily.program,
+              }
+            : undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setError(json.error || "Could not issue ticket(s).");
+        return;
+      }
+      const order = json.order;
+      const ticketList = (order?.attendees || [])
+        .map((a: any) => a.ticketNumber)
+        .filter(Boolean)
+        .join(", ");
+      await onSuccess(
+        `🎟️ Added ${order?.quantity || attendees.length} ${mode === "complimentary" ? "complimentary" : "paid"} pass(es)${
+          ticketList ? ` (${ticketList})` : ""
+        }${json.emailSent ? " and sent confirmation email!" : "!"}`
+      );
+      onClose();
+    } catch {
+      setError("Network error while issuing tickets.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
+      <div className="w-full max-w-2xl max-h-[92vh] rounded-3xl bg-white shadow-2xl border border-[#dbe6f6] flex flex-col overflow-hidden">
+        <div className="px-6 py-4 bg-gradient-to-r from-[#002f76] to-[#0050d5] text-white flex items-center justify-between">
+          <div>
+            <p className="text-[10.5px] font-extrabold uppercase tracking-widest text-white/75">
+              Admin Direct Ticket Issuance · Dec 19 Christmas Party
+            </p>
+            <h3 className="text-[18px] font-black">➕ Add / Issue Christmas Party Tickets</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center font-bold cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 text-[13px]">
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-2 gap-2.5 rounded-2xl bg-[#f1f5f9] p-1.5">
+            <button
+              type="button"
+              onClick={() => handleModeSwitch("complimentary")}
+              className={`rounded-xl py-2.5 px-3 text-left transition-all cursor-pointer ${
+                mode === "complimentary"
+                  ? "bg-white text-[#002f76] shadow-xs font-black"
+                  : "text-slate-600 font-bold hover:text-slate-800"
+              }`}
+            >
+              <span className="block text-[13px]">🎁 Complimentary Passes (₱0)</span>
+              <span className="block text-[10.5px] font-semibold text-indigo-700">
+                Ballet / Adv 3 · Excluded from 20 paid quota
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleModeSwitch("paid")}
+              className={`rounded-xl py-2.5 px-3 text-left transition-all cursor-pointer ${
+                mode === "paid"
+                  ? "bg-white text-[#002f76] shadow-xs font-black"
+                  : "text-slate-600 font-bold hover:text-slate-800"
+              }`}
+            >
+              <span className="block text-[13px]">🎟️ Additional Paid Passes</span>
+              <span className="block text-[10.5px] font-semibold text-emerald-700">
+                Cash / Bank Transfer · {summary?.remainingPasses ?? 0} of {summary?.maxPasses ?? 20} left
+              </span>
+            </button>
+          </div>
+
+          {/* Complimentary Subtype */}
+          {mode === "complimentary" && (
+            <div className="space-y-2">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                Complimentary Entitlement
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {[
+                  { id: "ballet" as const, label: "🩰 Ballet (2 Free)", desc: "2 Guardians · Student performs free" },
+                  { id: "adventure3" as const, label: "🎓 Adventure 3 (2 Free)", desc: "Student + Guardian" },
+                  { id: "custom" as const, label: "🎁 Custom Free", desc: "VIP / Special guest" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleComplimentarySourceSwitch(opt.id)}
+                    className={`rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                      complimentarySource === opt.id
+                        ? "border-[#0033A0] bg-[#eff6ff] ring-2 ring-blue-100"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <p className="font-extrabold text-[#002f76] text-[12.5px]">{opt.label}</p>
+                    <p className="text-[11px] text-slate-500">{opt.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Optional Student Auto-fill Picker */}
+          {enrolledFamilies.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-[#f8faff] p-3">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
+                Quick-fill from Enrolled Students (optional)
+              </label>
+              <select
+                value={selectedFamilyId}
+                onChange={(e) => applyFamilyPick(e.target.value)}
+                className="w-full rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-[12.5px] font-semibold text-[#002f76]"
+              >
+                <option value="">— Type attendee names manually or select a student —</option>
+                {enrolledFamilies.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.childName} ({f.program || "Student"}{f.adventureNumber ? ` · Adv ${f.adventureNumber}` : ""}) — Guardian: {f.parentName || "—"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Attendees */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                Ticket Holders ({attendees.length} / 5 max)
+              </label>
+              {attendees.length < 5 && (
+                <button
+                  type="button"
+                  onClick={() => updateQuantity(1)}
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#0033A0] hover:bg-blue-100 cursor-pointer"
+                >
+                  + Add Pass
+                </button>
+              )}
+            </div>
+            {mode === "complimentary" && complimentarySource === "ballet" && (
+              <p className="rounded-lg bg-pink-50 border border-pink-200 px-3 py-1.5 text-[11.5px] font-semibold text-pink-900">
+                🩰 Performing Ballet students enter free and do not consume a pass — enter their 2 complimentary Guardian / Adult Guest ticket holders below.
+              </p>
+            )}
+            <div className="space-y-2">
+              {attendees.map((att, idx) => (
+                <div key={idx} className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                  <span className="text-[11px] font-black text-slate-400 w-7 shrink-0">#{idx + 1}</span>
+                  <input
+                    type="text"
+                    required
+                    value={att.fullName}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAttendees((prev) => prev.map((a, i) => (i === idx ? { ...a, fullName: val } : a)));
+                    }}
+                    placeholder={
+                      att.role === "student"
+                        ? "Student Full Name"
+                        : att.role === "guardian"
+                        ? "Parent / Guardian Full Name"
+                        : "Attendee Full Name (matches valid ID)"
+                    }
+                    className="flex-1 rounded-xl border border-[#cbd5e1] px-3 py-2 font-semibold text-[#002f76]"
+                  />
+                  <select
+                    value={att.role}
+                    onChange={(e) => {
+                      const role = e.target.value as "student" | "guardian" | "adult_guest";
+                      setAttendees((prev) => prev.map((a, i) => (i === idx ? { ...a, role } : a)));
+                    }}
+                    className="rounded-xl border border-[#cbd5e1] bg-white px-2.5 py-2 text-[12px] font-bold text-[#002f76]"
+                  >
+                    <option value="student">🎓 Student</option>
+                    <option value="guardian">👨‍👩‍👧 Guardian</option>
+                    <option value="adult_guest">🧑 Adult Guest</option>
+                  </select>
+                  {attendees.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => updateQuantity(-1, idx)}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Paid Options */}
+          {mode === "paid" && (
+            <div className="rounded-2xl border border-[#dde6f5] bg-[#f8faff] p-4 space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "adventure3" as const, label: `Adv 3 / Ballet Family (₱${adv3Price})` },
+                  { id: "regular" as const, label: `Regular Guest (₱${regularPrice})` },
+                  { id: "custom" as const, label: "Custom Price" },
+                ].map((tierOpt) => (
+                  <button
+                    key={tierOpt.id}
+                    type="button"
+                    onClick={() => {
+                      setPricingTier(tierOpt.id);
+                      const unit =
+                        tierOpt.id === "adventure3"
+                          ? adv3Price
+                          : tierOpt.id === "regular"
+                          ? regularPrice
+                          : Number(customUnitPrice) || 0;
+                      setAmountPaid(String(Math.round(unit * attendees.length * 100) / 100));
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-[11.5px] font-bold cursor-pointer ${
+                      pricingTier === tierOpt.id
+                        ? "border-[#0033A0] bg-[#0033A0] text-white"
+                        : "border-slate-200 bg-white text-slate-700"
+                    }`}
+                  >
+                    {tierOpt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {pricingTier === "custom" && (
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-[#64748b] mb-1">Unit Price (₱)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={customUnitPrice}
+                      onChange={(e) => {
+                        setCustomUnitPrice(e.target.value);
+                        const unit = Math.max(0, Number(e.target.value) || 0);
+                        setAmountPaid(String(Math.round(unit * attendees.length * 100) / 100));
+                      }}
+                      className="w-full rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 font-bold text-[#002f76]"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[11px] font-extrabold text-[#64748b] mb-1">
+                    Amount Paid (₱{expectedTotal.toLocaleString()} expected)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={amountPaid}
+                    onChange={(e) => setAmountPaid(e.target.value)}
+                    className="w-full rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 font-bold text-[#002f76]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-extrabold text-[#64748b] mb-1">Method</label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value as any)}
+                    className="w-full rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 font-bold text-[#002f76]"
+                  >
+                    <option value="cash">Cash (Admin Recorded)</option>
+                    <option value="gcash">GCash</option>
+                    <option value="bpi">BPI</option>
+                    <option value="mari-bank">Mari Bank</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-extrabold text-[#64748b] mb-1">
+                    Ref # {paymentMethod === "cash" ? "(optional)" : "*"}
+                  </label>
+                  <input
+                    type="text"
+                    value={referenceNumber}
+                    onChange={(e) => setReferenceNumber(e.target.value)}
+                    placeholder={paymentMethod === "cash" ? "Optional" : "Transaction ref #"}
+                    className="w-full rounded-xl border border-[#cbd5e1] bg-white px-3 py-2 font-mono font-bold text-[#002f76]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={receiptInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleReceiptPick(e.target.files?.[0])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => receiptInputRef.current?.click()}
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#0033A0] hover:bg-blue-50 cursor-pointer"
+                  >
+                    {ocrScanning ? "🔍 Reading receipt…" : receiptName ? `🧾 ${receiptName}` : "📎 Attach Receipt (OCR)"}
+                  </button>
+                  {receiptBase64 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReceiptBase64("");
+                        setReceiptName("");
+                      }}
+                      className="text-[11px] font-bold text-rose-600 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#002f76] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bypassQuota}
+                    onChange={(e) => setBypassQuota(e.target.checked)}
+                    className="h-4 w-4 accent-[#0033A0]"
+                  />
+                  <span>Bypass {summary?.maxPasses ?? 20}-pass quota cap</span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Contact & Email */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
+                Parent / Buyer Email {sendEmail ? "*" : "(optional)"}
+              </label>
+              <input
+                type="email"
+                value={buyerEmail}
+                onChange={(e) => setBuyerEmail(e.target.value)}
+                placeholder="parent@email.com"
+                className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-semibold text-[#002f76]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
+                Contact Number (optional)
+              </label>
+              <input
+                type="text"
+                value={buyerContactNumber}
+                onChange={(e) => setBuyerContactNumber(e.target.value)}
+                placeholder="09XXXXXXXXX"
+                className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-semibold text-[#002f76]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
+              Admin Note (optional)
+            </label>
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={mode === "complimentary" ? "e.g. Enrolled in Ballet — 2 complimentary passes" : "Optional payment note"}
+              className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-semibold text-[#002f76]"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-2xl border border-[#dde6f5] bg-[#f8faff] p-3">
+            <label className="flex items-center gap-2 text-[12.5px] font-bold text-[#002f76] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={issueVerified}
+                onChange={(e) => setIssueVerified(e.target.checked)}
+                className="h-4 w-4 accent-emerald-600"
+              />
+              <span>Verify immediately &amp; generate official Ticket #s (MX-XMAS-XX) + Gate QR</span>
+            </label>
+            {issueVerified && (
+              <label className="flex items-center gap-2 text-[12.5px] font-bold text-[#334155] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendEmail}
+                  onChange={(e) => setSendEmail(e.target.checked)}
+                  className="h-4 w-4 accent-[#0033A0]"
+                />
+                <span>Send ticket confirmation email with QR links right now</span>
+              </label>
+            )}
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-[12.5px] font-bold text-rose-800">
+              ⚠️ {error}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="rounded-xl border border-[#cbd5e1] px-4 py-2 font-bold text-[#475569] cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || ocrScanning}
+              className="rounded-xl bg-[#0033A0] hover:bg-[#002270] text-white px-5 py-2 font-black cursor-pointer disabled:opacity-50"
+            >
+              {saving ? "Issuing Tickets…" : `Issue ${attendees.length} Ticket${attendees.length > 1 ? "s" : ""}`}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 

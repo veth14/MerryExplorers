@@ -62,15 +62,16 @@ export interface ChristmasPassOrder {
   orderCode: string;
   status: PassStatus;
   isComplimentary?: boolean;
+  complimentarySource?: "adventure3" | "ballet" | "custom" | null;
   quantity: number;
   attendees: PassAttendee[];
   buyerEmail: string;
   buyerContactNumber: string;
-  pricingTier: "adventure3" | "regular" | "adventure3_free";
+  pricingTier: "adventure3" | "regular" | "adventure3_free" | "complimentary";
   unitPrice: number;
   expectedTotal: number;
   amountPaid: number;
-  paymentMethod: PassPaymentMethod | "complimentary";
+  paymentMethod: PassPaymentMethod | "cash" | "complimentary";
   referenceNumber: string;
   receiptUrl: string;
   receiptPublicId: string;
@@ -99,7 +100,8 @@ const METHOD_LABELS: Record<string, string> = {
   gcash: "GCash",
   bpi: "BPI",
   "mari-bank": "Mari Bank",
-  complimentary: "Adventure 3 Complimentary (Free)",
+  cash: "Cash (Admin Recorded)",
+  complimentary: "Complimentary (Free)",
 };
 
 export function normalizePhoneDigits(phone: unknown): string {
@@ -268,7 +270,7 @@ export async function syncAdventure3ComplimentaryPasses(
       .collection("students")
       .find(
         {
-          adventureNumber: 3,
+          $or: [{ adventureNumber: 3 }, { program: "ballet" }],
           status: { $ne: "voided" },
           archived: { $ne: true },
         },
@@ -291,7 +293,10 @@ export async function syncAdventure3ComplimentaryPasses(
       .find(
         {
           status: { $in: ["approved", "active"] },
-          $or: cycleOr,
+          $or: [
+            ...cycleOr,
+            { program: "ballet", submittedAt: { $gte: new Date("2026-09-01T00:00:00+08:00") } },
+          ],
         },
         {
           projection: {
@@ -385,37 +390,38 @@ export async function syncAdventure3ComplimentaryPasses(
     const studentSeq = endSeq - 1;
     const guardianSeq = endSeq;
 
+    const isBalletEntry = String(entry.program || "").toLowerCase() === "ballet";
+    // Ballet performers enter free because they perform; their 2 complimentary passes go to Guardians / Adult Guests.
+    const defaultAttendeeRows: Array<{ fullName: string; role: "student" | "guardian" | "adult_guest"; seq: number }> =
+      isBalletEntry
+        ? [
+            { fullName: entry.parentName, role: "guardian", seq: studentSeq },
+            { fullName: `${entry.studentName}'s 2nd Guardian`, role: "adult_guest", seq: guardianSeq },
+          ]
+        : [
+            { fullName: entry.studentName, role: "student", seq: studentSeq },
+            { fullName: entry.parentName, role: "guardian", seq: guardianSeq },
+          ];
     const orderDoc: Omit<ChristmasPassOrder, "_id" | "id"> = {
       eventKey: CHRISTMAS_EVENT_KEY,
       orderCode: generateOrderCode(),
       status: "verified",
       isComplimentary: true,
+      complimentarySource: isBalletEntry ? "ballet" : "adventure3",
       quantity: 2,
-      attendees: [
-        {
-          id: crypto.randomUUID(),
-          fullName: entry.studentName,
-          role: "student",
-          ticketNumber: formatTicketNumber(studentSeq),
-          ticketToken: generateTicketToken(),
-          checkedIn: false,
-          checkedInAt: null,
-          checkedInBy: null,
-        },
-        {
-          id: crypto.randomUUID(),
-          fullName: entry.parentName,
-          role: "guardian",
-          ticketNumber: formatTicketNumber(guardianSeq),
-          ticketToken: generateTicketToken(),
-          checkedIn: false,
-          checkedInAt: null,
-          checkedInBy: null,
-        },
-      ],
+      attendees: defaultAttendeeRows.map((row) => ({
+        id: crypto.randomUUID(),
+        fullName: row.fullName,
+        role: row.role,
+        ticketNumber: formatTicketNumber(row.seq),
+        ticketToken: generateTicketToken(),
+        checkedIn: false,
+        checkedInAt: null,
+        checkedInBy: null,
+      })),
       buyerEmail: entry.email,
       buyerContactNumber: entry.phone,
-      pricingTier: "adventure3_free",
+      pricingTier: isBalletEntry ? "complimentary" : "adventure3_free",
       unitPrice: 0,
       expectedTotal: 0,
       amountPaid: 0,
@@ -436,7 +442,9 @@ export async function syncAdventure3ComplimentaryPasses(
       confirmationEmailSentAt: null,
       reviewedBy: actorName,
       reviewedAt: now,
-      reviewNote: "Complimentary Adventure 3 Student + Guardian Package (excluded from additional pass quota)",
+      reviewNote: isBalletEntry
+        ? "Complimentary Ballet 2 Guardian/Guest Passes — performing student excluded (excluded from additional pass quota)"
+        : "Complimentary Adventure 3 Student + Guardian Package (excluded from additional pass quota)",
       submittedAt: now,
       createdAt: now,
       updatedAt: now,
@@ -569,7 +577,10 @@ export async function findAdventure3FamilyMatch(
       .find(
         {
           status: { $in: ["approved", "active"] },
-          $or: cycleOr,
+          $or: [
+            ...cycleOr,
+            { program: "ballet", submittedAt: { $gte: new Date("2026-09-01T00:00:00+08:00") } },
+          ],
         },
         {
           projection: {
@@ -588,7 +599,7 @@ export async function findAdventure3FamilyMatch(
       .collection("students")
       .find(
         {
-          adventureNumber: 3,
+          $or: [{ adventureNumber: 3 }, { program: "ballet" }],
           status: { $ne: "voided" },
         },
         {
@@ -698,8 +709,11 @@ export async function buildPassConfirmationEmail(
 
 export function getPassConfirmationEmailSubject(order: ChristmasPassOrder): string {
   const ticketNumbers = order.attendees.map((a) => a.ticketNumber).filter(Boolean).join(", ");
-  if (order.isComplimentary || order.pricingTier === "adventure3_free") {
-    const child = order.familyClaim?.matchedChildName || "Adventure 3 Student";
+  if (order.isComplimentary || order.pricingTier === "adventure3_free" || order.pricingTier === "complimentary") {
+    const child =
+      order.familyClaim?.matchedChildName ||
+      order.attendees[0]?.fullName ||
+      "Complimentary Guest";
     return `🎟️ Free Christmas Party Passes for ${child} (${ticketNumbers}) — Dec 19 · Merry Explorers`;
   }
   return `🎟️ Confirmed Christmas Party Pass (${ticketNumbers}) — December 19 · Merry Explorers`;
@@ -714,11 +728,21 @@ export function buildPassConfirmationEmailHtml(
   const eventTitle = settings.eventTitle || "Merry Explorers Christmas Party";
   const eventTime = settings.eventTime || "To be announced";
   const eventVenue = settings.eventVenue || "Merry Explorers Center, Caloocan";
-  const isComplimentary = Boolean(order.isComplimentary || order.pricingTier === "adventure3_free");
+  const isComplimentary = Boolean(
+    order.isComplimentary || order.pricingTier === "adventure3_free" || order.pricingTier === "complimentary"
+  );
+  const compProgram = String(order.complimentarySource || order.familyClaim?.program || "").toLowerCase();
+  const isBallet = compProgram === "ballet";
+  const isCustomComp = compProgram === "custom";
+  const enrollmentName = isBallet ? "Ballet" : isCustomComp ? "Merry Explorers" : "Adventure 3";
   const tierLabel = isComplimentary
-    ? "Adventure 3 Complimentary Package (Free — 1 Student + 1 Guardian)"
+    ? isBallet
+      ? "Ballet Complimentary Package (Free — 2 Guardian / Guest Passes · Performer Excluded)"
+      : isCustomComp
+      ? `Complimentary Pass Package (Free · ${order.quantity} Pass${order.quantity > 1 ? "es" : ""})`
+      : "Adventure 3 Complimentary Package (Free — 1 Student + 1 Guardian)"
     : order.pricingTier === "adventure3"
-    ? `Adventure 3 Family Rate (${peso(order.unitPrice)}/pass)`
+    ? `Adventure 3 / Enrolled Family Rate (${peso(order.unitPrice)}/pass)`
     : `Standard Guest Rate (${peso(order.unitPrice)}/pass)`;
 
   const primaryToken = order.attendees.find((a) => a.ticketToken)?.ticketToken || "";
@@ -795,8 +819,8 @@ export function buildPassConfirmationEmailHtml(
         ["Time", eventTime],
         ["Venue", eventVenue],
         ["Pass Package", tierLabel],
-        ["Included Passes", "1 Student Pass + 1 Guardian Pass (2 Total)"],
-        ["Fee", "FREE (Included with Adventure 3 Enrollment)"],
+        ["Included Passes", `${order.quantity} Pass${order.quantity > 1 ? "es" : ""}`],
+        ["Fee", isCustomComp ? "FREE (Complimentary)" : `FREE (Included with ${enrollmentName} Enrollment)`],
       ]
     : [
         ["Order Code", order.orderCode],
@@ -853,7 +877,13 @@ export function buildPassConfirmationEmailHtml(
               <p style="margin:0 0 18px;font-size:14.5px;color:#334155;line-height:1.65;">
                 ${
                   isComplimentary
-                    ? `Hooray! Because <strong>${esc(order.familyClaim?.matchedChildName || "your child")}</strong> is enrolled in <strong>Adventure 3</strong>, here are your <strong>2 complimentary Christmas Party tickets (1 Student + 1 Guardian)</strong>.`
+                    ? isCustomComp
+                      ? `Here ${order.quantity === 1 ? "is your" : "are your"} <strong>${order.quantity} complimentary Christmas Party pass${order.quantity > 1 ? "es" : ""}</strong>!`
+                      : isBallet
+                      ? order.familyClaim?.matchedChildName
+                        ? `Hooray! Because <strong>${esc(order.familyClaim.matchedChildName)}</strong> is performing in <strong>Ballet</strong>, here ${order.quantity === 1 ? "is your" : "are your"} <strong>${order.quantity} complimentary Guardian / Guest Christmas Party pass${order.quantity > 1 ? "es" : ""}</strong> (your Ballet performer enters free for the show).`
+                        : `Hooray! Included with <strong>Ballet</strong>, here ${order.quantity === 1 ? "is your" : "are your"} <strong>${order.quantity} complimentary Guardian / Guest Christmas Party pass${order.quantity > 1 ? "es" : ""}</strong> (your Ballet performer enters free for the show).`
+                      : `Hooray! Because <strong>${esc(order.familyClaim?.matchedChildName || "your child")}</strong> is enrolled in <strong>${esc(enrollmentName)}</strong>, here are your <strong>${order.quantity} complimentary Christmas Party ticket${order.quantity > 1 ? "s" : ""} (Student + Guardian)</strong>.`
                     : `Thank you for completing your payment! Your additional adult pass${order.quantity > 1 ? "es are" : " is"} now <strong>verified and confirmed</strong>.`
                 } Please save this email and present your Ticket # below on December 19.
               </p>
