@@ -180,15 +180,59 @@ function getAdventureKey(program: string) {
   return program === "everyday-explorer" ? "everyday-curious" : program;
 }
 
+function getPreviousProgramName(student: Student, latest: Student) {
+  return (student as any).previousProgram || (latest as any).previousProgram || (student as any).previousProgramName;
+}
+
+function isContinuingIntoAdventure(student: Student, latest: Student, adventureNumber: number) {
+  const previousAdventureNumber = Number(
+    (student as any).previousAdventureNumber ||
+    (latest as any).previousAdventureNumber ||
+    (student as any).detectedPreviousAdventure
+  );
+  return Boolean(
+    getPreviousProgramName(student, latest) ||
+    previousAdventureNumber === adventureNumber - 1 ||
+    student.isPioneer ||
+    (student as any).selfDeclaredPreviousAdventure
+  );
+}
+
+function completedAdventureStub(student: Student, adventureNumber: number, previousProgram?: string): Student {
+  const normalizedProgram = previousProgram?.toLowerCase() || "";
+  const program = normalizedProgram.includes("everyday")
+    ? "everyday-curious"
+    : normalizedProgram.includes("creative")
+      ? "creative-explorer"
+      : normalizedProgram.includes("brave")
+        ? "brave-explorer"
+        : previousProgram
+          ? "curious-explorer"
+          : student.program;
+
+  return {
+    ...student,
+    id: `${student.id}_adv${adventureNumber}`,
+    adventureNumber,
+    program,
+    programName: previousProgram || student.programName || `Adventure ${adventureNumber}`,
+    classTime: `Completed Adventure ${adventureNumber}`,
+    status: "approved",
+    adventureStartDate: null,
+    upcomingAdventureStartDate: null,
+  };
+}
+
 function getStudentAdvNum(s?: Student | null): number {
-  if (!s) return 2;
+  if (!s) return 1;
   if (typeof s.adventureNumber === "number" && s.adventureNumber > 0) return s.adventureNumber;
   if (typeof s.activeAdventureNumber === "number" && s.activeAdventureNumber > 0) return s.activeAdventureNumber;
+  if (typeof s.upcomingAdventureNumber === "number" && s.upcomingAdventureNumber > 0) return s.upcomingAdventureNumber;
   if (s.period && /adventure\s*[-_]?\s*(\d+)/i.test(s.period)) {
     const m = s.period.match(/adventure\s*[-_]?\s*(\d+)/i);
     if (m) return parseInt(m[1], 10);
   }
-  return 2;
+  return 1;
 }
 
 function formatRegistrationDate(value?: string) {
@@ -349,6 +393,7 @@ function NextAdventureCell({
   }
 
   const meta = PROGRAM_META[getAdventureKey(student.program)];
+  const adventureNumber = student.upcomingAdventureNumber ?? student.adventureNumber ?? getStudentAdvNum(student);
 
   return (
     <div style={{
@@ -368,7 +413,7 @@ function NextAdventureCell({
           fontSize: "11px", fontWeight: "900", color: meta?.color || "#334155",
           lineHeight: 1.2,
         }}>
-          Adv {student.adventureNumber ?? student.upcomingAdventureNumber ?? 2} · {meta?.label || student.programName}
+          {adventureNumber ? `Adv ${adventureNumber}` : "Upcoming"} · {meta?.label || student.programName}
         </span>
       </div>
 
@@ -570,14 +615,7 @@ export default function AdminStudentsPage() {
 
       const latest = sorted[0];
 
-      // Identify adv1 vs adv2
-      const adv2 = sorted.find((r) => r.adventureNumber === 2 || r.period?.includes("adventure-2"));
-      const adv1 = sorted.find((r) => r !== adv2 && (r.adventureNumber === 1 || r.period?.includes("adventure-1") || (!r.adventureNumber && !r.period?.includes("adventure-2"))));
       const isNonAdv = sorted.some((r) => ["saturday-playdate", "ballet"].includes(r.program));
-
-      // Adventure 2 is considered "active" (current) when the program timeline confirms it has started.
-      // adv2.activeAdventureNumber comes from the API's getAdventureCycleTimeline() and reflects today's date.
-      const adv2IsNowActive = adv2 && (adv2 as any).activeAdventureNumber === 2;
 
       let currentAdventure: Student | undefined;
       let upcomingAdventure: Student | undefined;
@@ -587,87 +625,64 @@ export default function AdminStudentsPage() {
         currentAdventure = sorted[0];
         upcomingAdventure = undefined;
         previousAdventure = sorted.length > 1 ? sorted[1] : undefined;
-      } else if (adv1 && adv2) {
-        if (adv2IsNowActive) {
-          // Adventure 2 has started — flip: adv2 is current, adv1 is previous
-          currentAdventure = adv2;
-          upcomingAdventure = undefined;
-          previousAdventure = adv1;
-        } else {
-          // Adventure 2 hasn't started yet — adv1 is current, adv2 is upcoming
-          currentAdventure = adv1;
-          upcomingAdventure = adv2;
-          previousAdventure = undefined;
-        }
-      } else if (adv2 && !adv1) {
-        // Check if student is an ongoing/continuing explorer from Adventure 1
-        const prevProg = (adv2 as any).previousProgram || (latest as any).previousProgram || (adv2 as any).previousProgramName;
-        const prevAdvNum = (adv2 as any).previousAdventureNumber || (latest as any).previousAdventureNumber || (adv2 as any).detectedPreviousAdventure;
-        const isContinuing = Boolean(prevProg || prevAdvNum === 1 || adv2.isPioneer || (adv2 as any).selfDeclaredPreviousAdventure);
-
-        if (adv2IsNowActive) {
-          // Adventure 2 has started — show it as current
-          currentAdventure = adv2;
-          upcomingAdventure = undefined;
-          if (isContinuing) {
-            // Synthesize a previous Adv 1 stub so history is visible
-            const progSlug = prevProg
-              ? (prevProg.toLowerCase().includes("everyday") ? "everyday-curious" : prevProg.toLowerCase().includes("creative") ? "creative-explorer" : prevProg.toLowerCase().includes("brave") ? "brave-explorer" : "curious-explorer")
-              : adv2.program;
-            previousAdventure = {
-              ...adv2,
-              id: `${adv2.id}_adv1`,
-              adventureNumber: 1,
-              program: progSlug,
-              programName: prevProg || adv2.programName || "Adventure 1",
-              classTime: "Completed Adventure 1",
-              enrolledAt: adv2.enrolledAt,
-              status: "approved",
-              adventureStartDate: null,
-              upcomingAdventureStartDate: null,
-            };
-          } else {
-            previousAdventure = undefined;
-          }
-        } else if (isContinuing) {
-          // Adventure 2 hasn't started yet — synthesize current Adv 1 stub, show adv2 as upcoming
-          const progSlug = prevProg
-            ? (prevProg.toLowerCase().includes("everyday") ? "everyday-curious" : prevProg.toLowerCase().includes("creative") ? "creative-explorer" : prevProg.toLowerCase().includes("brave") ? "brave-explorer" : "curious-explorer")
-            : adv2.program;
-          currentAdventure = {
-            ...adv2,
-            id: `${adv2.id}_adv1`,
-            adventureNumber: 1,
-            program: progSlug,
-            programName: prevProg || adv2.programName || "Adventure 1",
-            classTime: "Completed Adventure 1",
-            enrolledAt: adv2.enrolledAt,
-            status: "approved",
-            // Do NOT inherit Adv 2's start dates — the fake Adv 1 has no start date of its own
-            adventureStartDate: null,
-            upcomingAdventureStartDate: null,
-          };
-          upcomingAdventure = adv2;
-          previousAdventure = undefined;
-        } else {
-          // Brand new student registered only for Adventure 2 (not yet started)
-          currentAdventure = undefined;
-          upcomingAdventure = adv2;
-          previousAdventure = undefined;
-        }
       } else {
-        // Enrolled in Adventure 1 only — no Adv 2 registration yet.
-        // If Adventure 2 has already started, Adv 1 is now in the past.
-        // Show current adventure as blank (not enrolled) rather than a stale Adv 1 badge.
-        const adv1IsNowPast = adv1 && (adv1 as any).activeAdventureNumber > (adv1.adventureNumber ?? 1);
-        if (adv1IsNowPast) {
-          currentAdventure = undefined;
-          upcomingAdventure = undefined;
-          previousAdventure = adv1;
+        const adventureRegistrations = sorted
+          .map((registration) => ({ registration, number: getStudentAdvNum(registration) }))
+          .filter(({ registration }) => !["saturday-playdate", "ballet"].includes(registration.program));
+        const timelineSource = sorted.find((registration) =>
+          typeof registration.activeAdventureNumber === "number" || typeof registration.upcomingAdventureNumber === "number"
+        );
+        const activeNumber = typeof timelineSource?.activeAdventureNumber === "number"
+          ? timelineSource.activeAdventureNumber
+          : null;
+        const upcomingNumber = typeof timelineSource?.upcomingAdventureNumber === "number"
+          ? timelineSource.upcomingAdventureNumber
+          : activeNumber !== null
+            ? adventureRegistrations
+                .map(({ number }) => number)
+                .filter((number) => number > activeNumber)
+                .sort((a, b) => a - b)[0] ?? null
+            : null;
+        const byAdventure = new Map<number, Student>();
+        for (const { registration, number } of adventureRegistrations) {
+          if (!byAdventure.has(number)) byAdventure.set(number, registration);
+        }
+
+        if (activeNumber !== null) {
+          currentAdventure = byAdventure.get(activeNumber);
+          upcomingAdventure = upcomingNumber !== null ? byAdventure.get(upcomingNumber) : undefined;
+          if (!currentAdventure && upcomingAdventure && isContinuingIntoAdventure(upcomingAdventure, latest, upcomingNumber ?? activeNumber + 1)) {
+            currentAdventure = completedAdventureStub(
+              upcomingAdventure,
+              activeNumber,
+              getPreviousProgramName(upcomingAdventure, latest)
+            );
+          }
+          previousAdventure = adventureRegistrations
+            .filter(({ number }) => number < activeNumber)
+            .sort((a, b) => b.number - a.number)[0]?.registration;
+        } else if (upcomingNumber !== null) {
+          // A future first cycle has no active adventure yet. Continuing families
+          // without an earlier registration still get a helpful completed-cycle stub.
+          upcomingAdventure = byAdventure.get(upcomingNumber);
+          const upcomingRecord = upcomingAdventure;
+          if (upcomingRecord) {
+            const previousNumber = upcomingNumber - 1;
+            const earlierRegistration = byAdventure.get(previousNumber);
+            if (earlierRegistration) {
+              currentAdventure = earlierRegistration;
+            } else if (previousNumber > 0 && isContinuingIntoAdventure(upcomingRecord, latest, upcomingNumber)) {
+              currentAdventure = completedAdventureStub(
+                upcomingRecord,
+                previousNumber,
+                getPreviousProgramName(upcomingRecord, latest)
+              );
+            }
+          }
         } else {
-          currentAdventure = adv1;
-          upcomingAdventure = undefined;
-          previousAdventure = undefined;
+          // Legacy records without cycle settings: show their newest recorded adventure as current.
+          currentAdventure = adventureRegistrations[0]?.registration;
+          previousAdventure = adventureRegistrations[1]?.registration;
         }
       }
 
@@ -688,7 +703,7 @@ export default function AdminStudentsPage() {
         currentAdventure,
         upcomingAdventure,
         previousAdventure,
-        hasUpcomingRegistration: !!adv2,
+        hasUpcomingRegistration: !!upcomingAdventure,
         isNonAdv,
         hasAccount: sorted.some((r) => r.hasAccount === true),
         isPioneer: sorted.some((r) => r.isPioneer === true),
