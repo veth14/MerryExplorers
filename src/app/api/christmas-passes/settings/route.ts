@@ -122,6 +122,16 @@ export async function PATCH(request: Request) {
       }
       updates.maxPasses = nextMax;
     }
+    if (body.maxPassesPerFamily !== undefined) {
+      const nextLimit = Number(body.maxPassesPerFamily);
+      if (!Number.isInteger(nextLimit) || nextLimit < 1 || nextLimit > 100) {
+        return NextResponse.json(
+          { error: "Max additional passes per family must be a whole number between 1 and 100." },
+          { status: 400 }
+        );
+      }
+      updates.maxPassesPerFamily = nextLimit;
+    }
 
     await db.collection("settings").updateOne(
       { _key: CHRISTMAS_SETTINGS_KEY },

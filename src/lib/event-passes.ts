@@ -7,10 +7,12 @@ export const CHRISTMAS_EVENT_KEY = "christmas-party-2026";
 export const CHRISTMAS_SETTINGS_KEY = "christmas_party_passes_2026";
 export const DEFAULT_MAX_PASSES = 20;
 export const MAX_PASSES_PER_ORDER = 5;
+export const DEFAULT_MAX_PASSES_PER_FAMILY = 2;
 export const ADV3_PASS_PRICE = 550;
 export const REGULAR_PASS_PRICE = 600;
 export const CHRISTMAS_SALE_START_DATE = "2026-12-07";
 export const CHRISTMAS_EVENT_DATE = "2026-12-19";
+export const CHRISTMAS_PARTY_MESSENGER_URL = "https://m.me/61588889372224";
 
 export const SUPPORTED_PASS_METHODS = ["gcash", "bpi", "mari-bank"] as const;
 export type PassPaymentMethod = (typeof SUPPORTED_PASS_METHODS)[number];
@@ -48,6 +50,7 @@ export interface ChristmasPassSettings {
   salesOpen: boolean;
   underDevelopment?: boolean;
   maxPasses: number;
+  maxPassesPerFamily: number;
   reservedCount: number;
   ticketSeq: number;
   adv3Price: number;
@@ -191,6 +194,7 @@ export async function ensureChristmasPassSettings(db: Db): Promise<ChristmasPass
         salesOpen: true,
         underDevelopment: true,
         maxPasses: DEFAULT_MAX_PASSES,
+        maxPassesPerFamily: DEFAULT_MAX_PASSES_PER_FAMILY,
         reservedCount: 0,
         ticketSeq: 0,
         adv3Price: ADV3_PASS_PRICE,
@@ -536,6 +540,7 @@ export interface Adventure3MatchResult {
   matchedRegistrationId: string | null;
   matchedChildName: string | null;
   matchedParentName: string | null;
+  matchedParentEmail: string | null;
 }
 
 /**
@@ -558,6 +563,7 @@ export async function findAdventure3FamilyMatch(
       matchedRegistrationId: null,
       matchedChildName: null,
       matchedParentName: null,
+      matchedParentEmail: null,
     };
   }
 
@@ -649,6 +655,7 @@ export async function findAdventure3FamilyMatch(
         matchedRegistrationId: match.regId,
         matchedChildName: `${match.firstName} ${match.lastName}`.trim(),
         matchedParentName: match.parentName || null,
+        matchedParentEmail: match.parentEmail || null,
       };
     }
   }
@@ -667,6 +674,7 @@ export async function findAdventure3FamilyMatch(
         matchedRegistrationId: match.regId,
         matchedChildName: `${match.firstName} ${match.lastName}`.trim(),
         matchedParentName: match.parentName || null,
+        matchedParentEmail: match.parentEmail || null,
       };
     }
   }
@@ -681,6 +689,7 @@ export async function findAdventure3FamilyMatch(
         matchedRegistrationId: match.regId,
         matchedChildName: `${match.firstName} ${match.lastName}`.trim(),
         matchedParentName: match.parentName || null,
+        matchedParentEmail: match.parentEmail || null,
       };
     }
   }
@@ -691,6 +700,7 @@ export async function findAdventure3FamilyMatch(
     matchedRegistrationId: null,
     matchedChildName: null,
     matchedParentName: null,
+    matchedParentEmail: null,
   };
 }
 
@@ -716,7 +726,7 @@ export function getPassConfirmationEmailSubject(order: ChristmasPassOrder): stri
       "Complimentary Guest";
     return `🎟️ Free Christmas Party Passes for ${child} (${ticketNumbers}) — Dec 19 · Merry Explorers`;
   }
-  return `🎟️ Confirmed Christmas Party Pass (${ticketNumbers}) — December 19 · Merry Explorers`;
+  return `🎟️ Confirmed Merry Family Celebration Pass (${ticketNumbers}) — December 19 · Merry Explorers`;
 }
 
 export function buildPassConfirmationEmailHtml(
@@ -828,7 +838,7 @@ export function buildPassConfirmationEmailHtml(
         ["Time", eventTime],
         ["Venue", eventVenue],
         ["Pass Rate", tierLabel],
-        ["Passes Issued", `${order.quantity} Adult Pass${order.quantity > 1 ? "es" : ""}`],
+        ["Passes Issued", `${order.quantity} Merry Family Celebration Pass${order.quantity > 1 ? "es" : ""}`],
         ["Payment Method", METHOD_LABELS[order.paymentMethod] || order.paymentMethod.toUpperCase()],
         ["Reference No.", order.referenceNumber || "—"],
         ["Total Paid", peso(order.amountPaid)],
@@ -839,7 +849,7 @@ export function buildPassConfirmationEmailHtml(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Christmas Party Adult Pass Confirmed — Merry Explorers</title>
+  <title>Christmas Party Merry Family Celebration Pass Confirmed — Merry Explorers</title>
 </head>
 <body style="margin:0;padding:0;background:#eef5ff;font-family:'Segoe UI',Helvetica,Arial,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#eef5ff;padding:32px 16px;">
@@ -851,7 +861,7 @@ export function buildPassConfirmationEmailHtml(
           <tr>
             <td style="background:#ffd84d;padding:12px 24px;text-align:center;">
               <p style="margin:0;font-size:12px;font-weight:900;letter-spacing:0.12em;text-transform:uppercase;color:#002f76;">
-                🎄 Official Christmas Party Pass Confirmation 🎟️
+                🎄 Official Merry Family Celebration Pass Confirmation 🎟️
               </p>
             </td>
           </tr>
@@ -884,7 +894,7 @@ export function buildPassConfirmationEmailHtml(
                         ? `Hooray! Because <strong>${esc(order.familyClaim.matchedChildName)}</strong> is performing in <strong>Ballet</strong>, here ${order.quantity === 1 ? "is your" : "are your"} <strong>${order.quantity} complimentary Guardian / Guest Christmas Party pass${order.quantity > 1 ? "es" : ""}</strong> (your Ballet performer enters free for the show).`
                         : `Hooray! Included with <strong>Ballet</strong>, here ${order.quantity === 1 ? "is your" : "are your"} <strong>${order.quantity} complimentary Guardian / Guest Christmas Party pass${order.quantity > 1 ? "es" : ""}</strong> (your Ballet performer enters free for the show).`
                       : `Hooray! Because <strong>${esc(order.familyClaim?.matchedChildName || "your child")}</strong> is enrolled in <strong>${esc(enrollmentName)}</strong>, here are your <strong>${order.quantity} complimentary Christmas Party ticket${order.quantity > 1 ? "s" : ""} (Student + Guardian)</strong>.`
-                    : `Thank you for completing your payment! Your additional adult pass${order.quantity > 1 ? "es are" : " is"} now <strong>verified and confirmed</strong>.`
+                    : `Thank you for completing your payment! Your Additional Merry Family Celebration Pass${order.quantity > 1 ? "es are" : " is"} now <strong>verified and confirmed</strong>.`
                 } Please save this email and present your Ticket # below on December 19.
               </p>
 
@@ -922,7 +932,7 @@ export function buildPassConfirmationEmailHtml(
               </table>
 
               <p style="margin:22px 0 0;font-size:13.5px;color:#475569;text-align:center;line-height:1.6;">
-                See you at the Christmas Party! For questions, reach out to us via our official Facebook page. 🎄💛
+                See you at the Christmas Party! For questions, <a href="${CHRISTMAS_PARTY_MESSENGER_URL}" target="_blank" rel="noopener noreferrer" style="color:#0050d5;font-weight:700;">message us on Facebook</a>. 🎄💛
               </p>
             </td>
           </tr>
@@ -962,13 +972,16 @@ export function buildPassReceiptAckEmailHtml(
         </td></tr>
         <tr><td style="padding:28px;">
           <p style="margin:0 0 14px;font-size:14.5px;color:#334155;line-height:1.65;">
-            Hi there! We have received your Additional Adult Pass order (<strong>${esc(order.orderCode)}</strong>) for <strong>${order.quantity} pass${order.quantity > 1 ? "es" : ""}</strong> (${names}).
+            Hi there! We have received your Additional Merry Family Celebration Pass order (<strong>${esc(order.orderCode)}</strong>) for <strong>${order.quantity} pass${order.quantity > 1 ? "es" : ""}</strong> (${names}).
           </p>
           <div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:14px 16px;margin-bottom:18px;font-size:13.5px;color:#92400e;">
             Your slot${order.quantity > 1 ? "s are" : " is"} currently reserved while our admin team verifies your receipt (${esc(METHOD_LABELS[order.paymentMethod] || order.paymentMethod)} · Ref: <strong>${esc(order.referenceNumber)}</strong>). Once verified, your official <strong>Ticket # confirmation</strong> will be sent to this email.
           </div>
           <p style="margin:0;font-size:12.5px;color:#64748b;line-height:1.6;">
             Reminder: All Christmas Party passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>. Valid ID matching the registered name will be required at the venue on December 19, 2026.
+          </p>
+          <p style="margin:18px 0 0;text-align:center;">
+            <a href="${CHRISTMAS_PARTY_MESSENGER_URL}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 20px;border-radius:10px;background:#0866ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Message us on Facebook</a>
           </p>
         </td></tr>
       </table>

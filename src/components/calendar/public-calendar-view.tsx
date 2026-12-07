@@ -830,7 +830,7 @@ export function PublicCalendarView({
                               href={e.actionUrl}
                               className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[11.5px] font-black shadow-xs transition-all active:scale-95"
                             >
-                              <span>{e.actionLabel || "🎟️ Get Adult Pass"}</span>
+                              <span>{e.actionLabel || "🎟️ Get Merry Family Celebration Pass"}</span>
                               <span aria-hidden="true">→</span>
                             </Link>
                           )}

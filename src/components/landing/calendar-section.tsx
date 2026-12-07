@@ -288,7 +288,7 @@ export function EventDetailModal({
                 onClick={onClose}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[13.5px] font-black shadow-md hover:shadow-lg transition-all active:scale-95"
               >
-                <span>{event.actionLabel || "🎟️ Get Adult Pass"}</span>
+                <span>{event.actionLabel || "🎟️ Get Merry Family Celebration Pass"}</span>
                 <span>→</span>
               </Link>
             )}
@@ -449,7 +449,7 @@ function FeaturedEventCard({ event }: { event: CalendarEvent }) {
                 onClick={(e) => e.stopPropagation()}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[12.5px] font-black shadow-sm transition-all active:scale-95"
               >
-                <span>{event.actionLabel || "🎟️ Get Adult Pass"}</span>
+                <span>{event.actionLabel || "🎟️ Get Merry Family Celebration Pass"}</span>
                 <span>→</span>
               </Link>
             )}
@@ -664,7 +664,7 @@ function EventCard({ event, index }: { event: CalendarEvent; index: number }) {
                 onClick={(e) => e.stopPropagation()}
                 className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[12px] font-black shadow-xs transition-all active:scale-95 mb-1"
               >
-                <span>{event.actionLabel || "🎟️ Get Adult Pass"}</span>
+                <span>{event.actionLabel || "🎟️ Get Merry Family Celebration Pass"}</span>
                 <span>→</span>
               </Link>
             )}

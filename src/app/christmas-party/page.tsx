@@ -23,6 +23,7 @@ type PassSummary = {
   isSoldOut: boolean;
   canPurchase: boolean;
   maxPasses: number;
+  maxPassesPerFamily: number;
   maxPassesPerOrder: number;
   takenPasses: number;
   remainingPasses: number;
@@ -50,6 +51,7 @@ const SUN = "#ffd23f";
 const SUN_LIGHT = "#ffe066";
 const SUN_DEEP = "#ffb82e";
 const TEXT_2 = "#3d5a99";
+const CHRISTMAS_PARTY_MESSENGER_URL = "https://m.me/61588889372224";
 
 const inputCls =
   "w-full bg-[#f2faff] border-3 border-[#b6dcf5] rounded-xl px-4 py-3 text-[14px] font-extrabold text-[#0b2a82] placeholder:text-[#3d5a99]/50 placeholder:font-semibold focus:outline-none focus:border-[#0b2a82] focus:bg-white transition-all";
@@ -124,6 +126,8 @@ export default function ChristmasPartyPassPage() {
   const [eligibleForDiscount, setEligibleForDiscount] = useState(false);
   const [matchedLabel, setMatchedLabel] = useState<string | null>(null);
   const [matchedBy, setMatchedBy] = useState<string>("none");
+  const autoFilledChildName = useRef("");
+  const autoFilledBuyerEmail = useRef("");
 
   // Quantity + Attendees
   const [quantity, setQuantity] = useState(1);
@@ -208,6 +212,14 @@ export default function ChristmasPartyPassPage() {
         setEligibleForDiscount(Boolean(data.eligibleForDiscount));
         setMatchedLabel(data.matchedLabel || null);
         setMatchedBy(data.matchedBy || "none");
+        if (data.eligibleForDiscount && data.matchedChildName && (!cleanChild || cleanChild === autoFilledChildName.current)) {
+          autoFilledChildName.current = data.matchedChildName;
+          setLookupChildName(data.matchedChildName);
+        }
+        if (data.eligibleForDiscount && data.matchedParentEmail && (!cleanEmail || cleanEmail === autoFilledBuyerEmail.current)) {
+          autoFilledBuyerEmail.current = data.matchedParentEmail;
+          setBuyerEmail(data.matchedParentEmail);
+        }
       }
     } catch {
       // keep previous state silently
@@ -378,10 +390,10 @@ export default function ChristmasPartyPassPage() {
             <span>🎄</span> DECEMBER 19, 2026 CHRISTMAS PARTY
           </div>
           <h1 className="vp-title text-[30px] sm:text-[42px]">
-            Additional Adult Pass
+            Additional Merry Family Celebration Pass
           </h1>
           <p className="vp-sub text-[15px] max-w-xl mx-auto">
-            Limited to <strong>{summary?.maxPasses ?? 20} additional adult passes only</strong>. Complete your payment inline below and receive your verified <strong>Ticket #</strong> by email.
+            Limited to <strong>{summary?.maxPassesPerFamily ?? summary?.maxPassesPerOrder ?? 2} additional passes per family</strong> ({summary?.maxPasses ?? 20} available overall). Complete your payment inline below and receive your verified <strong>Ticket #</strong> by email.
           </p>
           <div className="pt-1">
             <Link
@@ -423,7 +435,7 @@ export default function ChristmasPartyPassPage() {
               </div>
               <h2 className="vp-h2 text-[24px] sm:text-[28px]">Receipt Received!</h2>
               <p className="text-[14px] text-[#3d5a99] font-medium max-w-lg mx-auto">
-                Your {submittedOrder.quantity} adult pass slot{submittedOrder.quantity > 1 ? "s are" : " is"} now reserved while our admin team checks your payment receipt. Once verified, your official <strong>Ticket #</strong> confirmation email will be sent to <strong className="text-[#0b2a82]">{submittedOrder.buyerEmail}</strong>.
+                Your {submittedOrder.quantity} Merry Family Celebration Pass slot{submittedOrder.quantity > 1 ? "s are" : " is"} now reserved while our admin team checks your payment receipt. Once verified, your official <strong>Ticket #</strong> confirmation email will be sent to <strong className="text-[#0b2a82]">{submittedOrder.buyerEmail}</strong>.
               </p>
             </div>
 
@@ -469,7 +481,7 @@ export default function ChristmasPartyPassPage() {
             <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-4 text-[13px] font-bold text-rose-900 space-y-1">
               <p>📌 Reminder for December 19, 2026:</p>
               <p className="font-semibold">
-                Adult passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>. Every attendee must present a <strong>valid ID</strong> on party day for verification at the entrance.
+                Passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>. Every attendee must present a <strong>valid ID</strong> on party day for verification at the entrance.
               </p>
             </div>
 
@@ -590,15 +602,15 @@ export default function ChristmasPartyPassPage() {
                 </div>
                 <h2 className="vp-h2 text-[24px]">
                   {summary.isSoldOut
-                    ? "All 20 Additional Adult Passes Are Sold Out"
+                    ? `All ${summary.maxPasses} Merry Family Celebration Passes Are Sold Out`
                     : summary.isBeforeStartDate
                     ? `Selling Opens on ${summary.saleStartDate}`
-                    : "Adult Pass Selling Is Currently Closed"}
+                    : "Merry Family Celebration Pass Selling Is Currently Closed"}
                 </h2>
                 <p className="text-[14px] text-[#3d5a99] font-medium max-w-md mx-auto">
                   {summary.isSoldOut
-                    ? "Thank you for the overwhelming response! All 20 passes for the December 19 Christmas Party have been reserved or confirmed."
-                    : "Please check back when pass selling opens or message our official Facebook page if you have urgent questions."}
+                    ? `Thank you for the overwhelming response! All ${summary.maxPasses} Merry Family Celebration Passes for the December 19 Christmas Party have been reserved or confirmed.`
+                    : <>Please check back when pass selling opens or <a href={CHRISTMAS_PARTY_MESSENGER_URL} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0050d5] underline">message us on Facebook</a> if you have urgent questions.</>}
                 </p>
                 <div className="pt-2">
                   <Link href="/" className="vp-btn ghost small">
@@ -641,7 +653,12 @@ export default function ChristmasPartyPassPage() {
                         required
                         className={inputCls}
                         value={buyerEmail}
-                        onChange={(e) => setBuyerEmail(e.target.value)}
+                        onChange={(e) => {
+                          if (e.target.value.trim().toLowerCase() !== autoFilledBuyerEmail.current.toLowerCase()) {
+                            autoFilledBuyerEmail.current = "";
+                          }
+                          setBuyerEmail(e.target.value);
+                        }}
                         placeholder="e.g. parent@email.com"
                       />
                     </div>
@@ -673,17 +690,27 @@ export default function ChristmasPartyPassPage() {
 
                     {showChildLookup && (
                       <div className="mt-3 flex flex-col sm:flex-row gap-2.5">
-                        <input
-                          type="text"
-                          className={inputCls}
-                          value={lookupChildName}
-                          onChange={(e) => setLookupChildName(e.target.value)}
-                          placeholder="Enrolled Adventure 3 student's First & Last Name"
-                        />
+                        <div className="flex-1 space-y-1.5">
+                          <input
+                            type="text"
+                            className={inputCls}
+                            value={lookupChildName}
+                            onChange={(e) => {
+                              if (e.target.value.trim().toLowerCase() !== autoFilledChildName.current.toLowerCase()) {
+                                autoFilledChildName.current = "";
+                              }
+                              setLookupChildName(e.target.value);
+                            }}
+                            placeholder="Enrolled Adventure 3 student's First & Last Name"
+                          />
+                          <p className="px-1 text-[11px] leading-relaxed text-[#3d5a99]">
+                            Enter the name as registered; a middle name is optional. If the spelling differs, use the registered family email or contact number above and we’ll fill in the child’s registered name.
+                          </p>
+                        </div>
                         <button
                           type="button"
                           onClick={() => checkEligibility(buyerEmail, buyerContactNumber, lookupChildName)}
-                          className="vp-btn small shrink-0"
+                          className="vp-btn small shrink-0 self-start"
                         >
                           Verify Child
                         </button>
@@ -702,7 +729,7 @@ export default function ChristmasPartyPassPage() {
                 <div className="vp-card space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="vp-h3 mb-0">
-                      <span>2️⃣</span> Attendee Full Name(s)
+                    <span>2️⃣</span> Celebration Pass Attendee Full Name(s)
                     </h3>
                     <div className="flex items-center gap-2">
                       <span className="text-[12px] font-black uppercase tracking-wider text-[#3d5a99]">
@@ -735,7 +762,7 @@ export default function ChristmasPartyPassPage() {
                   </div>
 
                   <p className="text-[12.5px] font-semibold text-[#3d5a99]">
-                    Enter the <strong>legal full name</strong> (First &amp; Last Name) of each adult attending. Names will appear on the Ticket # email and must match their <strong>valid ID on December 19</strong>.
+                    Enter the <strong>legal full name</strong> (First &amp; Last Name) of each attendee. Names will appear on the Ticket # email and must match their <strong>valid ID on December 19</strong>.
                   </p>
 
                   <div className="space-y-3">
@@ -773,7 +800,7 @@ export default function ChristmasPartyPassPage() {
                         Total Payment Due Now
                       </p>
                       <p className="text-[13.5px] font-bold text-white">
-                        {quantity} Adult Pass{quantity > 1 ? "es" : ""} × ₱{unitPrice.toLocaleString("en-PH")} ({eligibleForDiscount ? "Adv 3 Rate" : "Regular Rate"})
+                        {quantity} Celebration Pass{quantity > 1 ? "es" : ""} × ₱{unitPrice.toLocaleString("en-PH")} ({eligibleForDiscount ? "Adv 3 Rate" : "Regular Rate"})
                       </p>
                     </div>
                     <p className="text-[28px] font-black text-[#ffd23f] leading-none">
@@ -939,10 +966,13 @@ export default function ChristmasPartyPassPage() {
                         ⚠️ Pass Policy &amp; Party Day Verification
                       </p>
                       <p>
-                        • All Christmas Party Adult Passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>.
+                        • All Merry Family Celebration Passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>.
                       </p>
                       <p>
                         • Each attendee must present a <strong>valid ID</strong> on December 19, 2026 matching their registered Ticket name.
+                      </p>
+                      <p>
+                        • <strong>Disclaimer:</strong> When demand exceeds availability, we may limit purchases to <strong>2 additional passes per family</strong>. If you need more, <a href={CHRISTMAS_PARTY_MESSENGER_URL} target="_blank" rel="noopener noreferrer" className="font-extrabold text-[#0050d5] underline">message us on Facebook</a> to join the waitlist.
                       </p>
                     </div>
                     <label className="flex items-start gap-3 cursor-pointer select-none pt-1">

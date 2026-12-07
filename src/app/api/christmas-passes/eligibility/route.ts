@@ -40,6 +40,8 @@ export async function POST(request: Request) {
       rate: match.eligible ? adv3Price : regularPrice,
       matchedBy: match.matchedBy,
       matchedLabel,
+      matchedChildName: match.matchedChildName,
+      matchedParentEmail: match.matchedParentEmail,
     });
   } catch (error: any) {
     console.error("[christmas-passes eligibility POST]", error);

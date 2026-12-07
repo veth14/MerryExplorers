@@ -106,7 +106,7 @@ export default function FindVirtualTicketPage() {
               href="/christmas-party"
               className="text-[13px] font-extrabold text-[#0050d5] hover:underline"
             >
-              Need to buy an Additional Adult Pass? Purchase here →
+              Need to buy an Additional Merry Family Celebration Pass? Purchase here →
             </Link>
           </div>
         </form>

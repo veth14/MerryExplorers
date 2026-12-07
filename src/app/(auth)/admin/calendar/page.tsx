@@ -996,7 +996,7 @@ function EventFormModal({
                 type="text"
                 value={actionLabel}
                 onChange={(e) => setActionLabel(e.target.value)}
-                placeholder="e.g. Get Adult Pass 🎟️"
+                placeholder="e.g. Get Merry Family Celebration Pass 🎟️"
                 className="w-full rounded-xl border-2 border-[#e2e8f0] bg-[#f8faff] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white"
               />
             </div>

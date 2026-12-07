@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth-guard";
 import { formatPersonName, isPlausiblePersonName } from "@/lib/person-name-validation";
 import {
   buildPassConfirmationEmail,
+  CHRISTMAS_PARTY_MESSENGER_URL,
   CHRISTMAS_SETTINGS_KEY,
   type ChristmasPassOrder,
   ensureChristmasPassSettings,
@@ -139,7 +140,7 @@ export async function PATCH(
           category: "event_passes",
           targetId: id,
           targetTitle: verifiedOrder.orderCode,
-          details: `Verified ${qty} Christmas Party adult pass(es) (${ticketNumbers}) for ${ticketedAttendees.map((a) => a.fullName).join(", ")}. Confirmation email sent: ${emailSent ? "yes" : "no"}`,
+          details: `Verified ${qty} Christmas Party Merry Family Celebration Pass(es) (${ticketNumbers}) for ${ticketedAttendees.map((a) => a.fullName).join(", ")}. Confirmation email sent: ${emailSent ? "yes" : "no"}`,
           createdAt: now,
         });
 
@@ -237,9 +238,9 @@ export async function PATCH(
             to: order.buyerEmail,
             subject: `Action Needed: Christmas Party Pass Order (${order.orderCode}) — Merry Explorers`,
             html: `<p style="font-family:Arial,sans-serif;font-size:14px;color:#334155;">Hi there,</p>
-              <p style="font-family:Arial,sans-serif;font-size:14px;color:#334155;">We reviewed your Additional Adult Pass payment for order <strong>${order.orderCode}</strong>, but could not verify it yet:</p>
+              <p style="font-family:Arial,sans-serif;font-size:14px;color:#334155;">We reviewed your Additional Merry Family Celebration Pass payment for order <strong>${order.orderCode}</strong>, but could not verify it yet:</p>
               <blockquote style="border-left:4px solid #ef4444;padding:8px 14px;margin:12px 0;background:#fef2f2;color:#991b1b;">${reason.replace(/[<>&]/g, "")}</blockquote>
-              <p style="font-family:Arial,sans-serif;font-size:14px;color:#334155;">Your slots have been released. If you believe this was a mistake or would like to submit a clearer receipt, please message our Facebook page or re-submit on our website while passes are still available.</p>`,
+              <p style="font-family:Arial,sans-serif;font-size:14px;color:#334155;">Your slots have been released. If you believe this was a mistake or would like to submit a clearer receipt, <a href="${CHRISTMAS_PARTY_MESSENGER_URL}" target="_blank" rel="noopener noreferrer">message us on Facebook</a> or re-submit on our website while passes are still available.</p>`,
           });
         } catch (err) {
           console.error("[christmas-passes reject] Notification email failed:", err);

@@ -79,21 +79,21 @@ export function ChristmasPassBanner({
                 }`}
               >
                 {summary.isSoldOut
-                  ? "Sold Out (20/20 Claimed)"
-                  : `🎟️ Only ${summary.remainingPasses} of ${summary.maxPasses} Adult Passes Left`}
+                  ? `Sold Out (${summary.maxPasses}/${summary.maxPasses} Claimed)`
+                  : `🎟️ Only ${summary.remainingPasses} of ${summary.maxPasses} Merry Family Celebration Passes Left`}
               </span>
             )}
           </div>
 
           <h2 className="font-fredoka text-[22px] sm:text-[26px] font-bold text-[#0b2a82] leading-tight">
             {isUnderDev
-              ? "Additional Adult Passes — Under Development"
-              : "Additional Adult Passes Are Now Available!"}
+              ? "Additional Merry Family Celebration Passes — Under Development"
+              : "Additional Merry Family Celebration Passes Are Now Available!"}
           </h2>
           <p className="text-[13.5px] sm:text-[14.5px] font-medium text-[#3d5a99]">
             {isUnderDev ? (
               <>
-                We&apos;re putting the finishing touches on online adult pass reservations and QR admission tickets for December 19. Check back soon!
+                We&apos;re putting the finishing touches on online Merry Family Celebration Pass reservations and QR admission tickets for December 19. Check back soon!
               </>
             ) : (
               <>
@@ -113,7 +113,7 @@ export function ChristmasPassBanner({
               ? "🚧 Under Development"
               : summary.isSoldOut
               ? "View Pass Status"
-              : "Get Adult Pass 🎟️"}
+              : "Get Merry Family Celebration Pass 🎟️"}
           </span>
           <span aria-hidden="true">→</span>
         </Link>

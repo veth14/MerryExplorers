@@ -15,6 +15,7 @@ import {
   CHRISTMAS_SETTINGS_KEY,
   type ChristmasPassOrder,
   DEFAULT_MAX_PASSES,
+  DEFAULT_MAX_PASSES_PER_FAMILY,
   ensureChristmasPassSettings,
   findAdventure3FamilyMatch,
   formatTicketNumber,
@@ -371,7 +372,8 @@ export async function GET(request: Request) {
             isSoldOut,
             canPurchase,
             maxPasses,
-            maxPassesPerOrder: MAX_PASSES_PER_ORDER,
+            maxPassesPerOrder: Number(settings.maxPassesPerFamily) || DEFAULT_MAX_PASSES_PER_FAMILY,
+            maxPassesPerFamily: Number(settings.maxPassesPerFamily) || DEFAULT_MAX_PASSES_PER_FAMILY,
             takenPasses,
             remainingPasses,
             adv3Price,
@@ -445,7 +447,8 @@ export async function GET(request: Request) {
       isSoldOut,
       canPurchase,
       maxPasses,
-      maxPassesPerOrder: MAX_PASSES_PER_ORDER,
+      maxPassesPerOrder: Number(settings.maxPassesPerFamily) || DEFAULT_MAX_PASSES_PER_FAMILY,
+      maxPassesPerFamily: Number(settings.maxPassesPerFamily) || DEFAULT_MAX_PASSES_PER_FAMILY,
       takenPasses,
       remainingPasses,
       adv3Price,
@@ -623,7 +626,7 @@ export async function POST(request: Request) {
               {
                 error:
                   left === 0
-                    ? `All ${maxPasses} adult passes in quota are taken. Enable "Bypass quota limit" to issue more anyway.`
+                    ? `All ${maxPasses} Merry Family Celebration Passes in quota are taken. Enable "Bypass quota limit" to issue more anyway.`
                     : `Only ${left} pass${left === 1 ? "" : "es"} remaining in quota. Enable "Bypass quota limit" to issue ${quantity}.`,
               },
               { status: 409 }
@@ -792,7 +795,7 @@ export async function POST(request: Request) {
     // 1. Check under-development mode, sale window & open status
     if (settings.underDevelopment) {
       return NextResponse.json(
-        { error: "Additional Adult Pass checkout is currently under development. Please check back soon!" },
+        { error: "Additional Merry Family Celebration Pass checkout is currently under development. Please check back soon!" },
         { status: 503 }
       );
     }
@@ -806,7 +809,7 @@ export async function POST(request: Request) {
     }
     if (!settings.salesOpen) {
       return NextResponse.json(
-        { error: "Christmas Party adult pass selling is currently closed." },
+        { error: "Christmas Party Merry Family Celebration Pass selling is currently closed." },
         { status: 409 }
       );
     }
@@ -816,7 +819,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Please confirm that you understand adult passes are non-refundable, non-transferable, and require a valid ID on December 19.",
+            "Please confirm that you understand Merry Family Celebration Passes are non-refundable, non-transferable, and require a valid ID on December 19.",
         },
         { status: 400 }
       );
@@ -829,9 +832,10 @@ export async function POST(request: Request) {
         )
       : [];
 
-    if (attendeeList.length < 1 || attendeeList.length > MAX_PASSES_PER_ORDER) {
+    const maxPassesPerFamily = Number(settings.maxPassesPerFamily) || DEFAULT_MAX_PASSES_PER_FAMILY;
+    if (attendeeList.length < 1 || attendeeList.length > maxPassesPerFamily) {
       return NextResponse.json(
-        { error: `Please select between 1 and ${MAX_PASSES_PER_ORDER} passes per checkout.` },
+        { error: `Please select between 1 and ${maxPassesPerFamily} passes per family.` },
         { status: 400 }
       );
     }
@@ -910,11 +914,36 @@ export async function POST(request: Request) {
       childName: typeof lookupChildName === "string" ? lookupChildName : "",
     });
 
+    const existingFamilyOrders = await db.collection("event_passes").find({
+      eventKey: CHRISTMAS_EVENT_KEY,
+      isComplimentary: { $ne: true },
+      pricingTier: { $ne: "adventure3_free" },
+      status: { $in: ["pending_verification", "verifying", "verified"] },
+    }, { projection: { quantity: 1, buyerEmail: 1, buyerContactNumber: 1, familyClaim: 1 } }).toArray();
+    const familyEmail = cleanEmail;
+    const familyPhone = normalizePhoneDigits(cleanPhoneRaw);
+    const existingFamilyPasses = existingFamilyOrders.reduce((total, order: any) => {
+      const sameRegistration = Boolean(familyMatch.matchedRegistrationId) &&
+        order.familyClaim?.matchedRegistrationId === familyMatch.matchedRegistrationId;
+      const sameEmail = String(order.buyerEmail || "").trim().toLowerCase() === familyEmail;
+      const samePhone = normalizePhoneDigits(order.buyerContactNumber) === familyPhone;
+      return total + (sameRegistration || sameEmail || samePhone ? Number(order.quantity) || 0 : 0);
+    }, 0);
+    const quantity = formattedAttendees.length;
+    if (existingFamilyPasses + quantity > maxPassesPerFamily) {
+      const remainingForFamily = Math.max(0, maxPassesPerFamily - existingFamilyPasses);
+      return NextResponse.json({
+        error: remainingForFamily === 0
+          ? `Your family has reached the ${maxPassesPerFamily}-pass limit for additional passes.`
+          : `Your family can buy ${remainingForFamily} more additional pass${remainingForFamily === 1 ? "" : "es"}. Please reduce your quantity and try again.`,
+        remainingForFamily,
+      }, { status: 409 });
+    }
+
     const adv3Price = Number(settings.adv3Price) || ADV3_PASS_PRICE;
     const regularPrice = Number(settings.regularPrice) || REGULAR_PASS_PRICE;
     const pricingTier = familyMatch.eligible ? "adventure3" : "regular";
     const unitPrice = familyMatch.eligible ? adv3Price : regularPrice;
-    const quantity = formattedAttendees.length;
     const expectedTotal = unitPrice * quantity;
     const parsedPaid = Math.round(Number(amountPaid) * 100) / 100;
 
@@ -957,8 +986,8 @@ export async function POST(request: Request) {
         {
           error:
             left === 0
-              ? `Sorry, all ${maxPasses} adult passes for the December 19 Christmas Party are sold out.`
-              : `Only ${left} adult pass${left === 1 ? "" : "es"} remaining. Please reduce your quantity and try again.`,
+              ? `Sorry, all ${maxPasses} Merry Family Celebration Passes for the December 19 Christmas Party are sold out.`
+              : `Only ${left} Merry Family Celebration Pass${left === 1 ? "" : "es"} remaining. Please reduce your quantity and try again.`,
           remainingPasses: left,
         },
         { status: 409 }
@@ -1042,7 +1071,7 @@ export async function POST(request: Request) {
     // 11. Notify admins
     try {
       await db.collection("notifications").insertOne({
-        title: "New Christmas Party Adult Pass Order",
+        title: "New Christmas Party Merry Family Celebration Pass Order",
         message: `${formattedAttendees.join(", ")} (${quantity} pass${quantity > 1 ? "es" : ""} · ₱${expectedTotal.toLocaleString("en-PH")}) awaiting payment verification.`,
         type: "info",
         read: false,
@@ -1057,7 +1086,7 @@ export async function POST(request: Request) {
     try {
       ackEmailSent = await sendChristmasPassEmail({
         to: cleanEmail,
-        subject: `Receipt Received (${orderCode}) — Merry Explorers Christmas Party Adult Pass`,
+        subject: `Receipt Received (${orderCode}) — Merry Explorers Merry Family Celebration Pass`,
         html: buildPassReceiptAckEmailHtml({ ...newOrder, _id: insertRes.insertedId }),
       });
     } catch (mailErr) {

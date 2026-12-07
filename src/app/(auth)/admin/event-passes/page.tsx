@@ -31,6 +31,7 @@ type AdminSummary = {
   isBeforeStartDate: boolean;
   isSoldOut: boolean;
   maxPasses: number;
+  maxPassesPerFamily: number;
   takenPasses: number;
   remainingPasses: number;
   adv3Price: number;
@@ -303,42 +304,6 @@ export default function AdminEventPassesPage() {
     }
   }
 
-  async function runComplimentaryAction(action: "sync" | "send_unsent_emails") {
-    setBusy(true);
-    try {
-      const res = await authedFetch("/api/christmas-passes/settings", {
-        method: "PATCH",
-        body: JSON.stringify({
-          action: action === "sync" ? "sync_complimentary" : "send_complimentary_emails",
-          actorName: userProfile?.fullName || user?.email || "Admin",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        showToast(`❌ ${json.error || "Action failed"}`);
-        return;
-      }
-      if (action === "sync") {
-        showToast(
-          json.createdCount > 0
-            ? `🎓 Issued 2 free passes each for ${json.createdCount} Adventure 3 / Ballet student(s) (not counted in paid quota)!`
-            : `✅ All ${json.totalEligibleStudents} eligible Adventure 3 / Ballet student(s) already have their 2 free passes.`
-        );
-      } else {
-        showToast(
-          json.sentCount > 0
-            ? `📧 Sent free pass confirmation emails to ${json.sentCount} family(ies)!`
-            : "ℹ️ No pending unsent complimentary pass emails."
-        );
-      }
-      await mutate();
-    } catch {
-      showToast("❌ Network error running Adventure 3 pass action");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const counts = useMemo(() => {
     return {
       pending_verification: orders.filter((o) => o.status === "pending_verification").length,
@@ -414,7 +379,7 @@ export default function AdminEventPassesPage() {
   return (
     <AppShell
       title="Christmas Party Passes"
-      description="Manage Dec 19 Additional Adult Passes (20 max), verify receipts, issue Ticket #s, and check in guests."
+      description="Manage Dec 19 Additional Merry Family Celebration Passes, verify receipts, issue Ticket #s, and check in guests."
     >
       {toast && (
         <div className="rounded-2xl border border-[#bfdbfe] bg-white px-4 py-3 text-[13px] font-bold text-[#002f76] shadow-md">
@@ -441,26 +406,6 @@ export default function AdminEventPassesPage() {
             <span>📷</span>
             <span>Scan QR Ticket</span>
           </button>
-          <Link
-            href="/christmas-party"
-            target="_blank"
-            className="inline-flex items-center gap-2 rounded-xl border border-[#bfdbfe] bg-white px-3.5 py-2 text-[12.5px] font-bold text-[#0033A0] hover:bg-[#f0f6ff] shadow-2xs"
-          >
-            <span>🎟️</span>
-            <span>Open Public Pass Page</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              const url = `${window.location.origin}/christmas-party`;
-              navigator.clipboard?.writeText(url);
-              showToast(`📋 Copied ${url}`);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-[12.5px] font-bold text-[#475569] hover:bg-slate-50 cursor-pointer"
-          >
-            <span>📋</span>
-            <span>Copy Link</span>
-          </button>
           <button
             type="button"
             onClick={exportVerifiedCsv}
@@ -469,26 +414,6 @@ export default function AdminEventPassesPage() {
             <span>⬇️</span>
             <span>Export Guest List (CSV)</span>
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => runComplimentaryAction("sync")}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-[12.5px] font-bold text-indigo-800 hover:bg-indigo-100 cursor-pointer disabled:opacity-50"
-          >
-            <span>🎓</span>
-            <span>Sync Adv 3 &amp; Ballet Free</span>
-          </button>
-          {(summary?.complimentaryUnsentEmails ?? 0) > 0 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => runComplimentaryAction("send_unsent_emails")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0033A0] hover:bg-[#002270] px-3.5 py-2 text-[12.5px] font-bold text-white shadow-xs cursor-pointer disabled:opacity-50"
-            >
-              <span>✉️</span>
-              <span>Email Unsent Free ({summary?.complimentaryUnsentEmails})</span>
-            </button>
-          )}
         </div>
 
         <button
@@ -888,7 +813,7 @@ export default function AdminEventPassesPage() {
                 <p className="text-[10.5px] font-extrabold uppercase tracking-widest text-white/75">
                   {isComplimentaryPass(selectedOrder)
                     ? `${getComplimentaryBadgeText(selectedOrder).pill} (Excluded from Paid Quota)`
-                    : "Christmas Party Adult Pass Order"}
+                    : "Christmas Party Merry Family Celebration Pass Order"}
                 </p>
                 <h3 className="text-[19px] font-black flex items-center gap-2">
                   <span>{selectedOrder.orderCode}</span>
@@ -1945,6 +1870,7 @@ function SettingsModal({
   const [salesOpen, setSalesOpen] = useState(summary.salesOpen);
   const [underDevelopment, setUnderDevelopment] = useState(Boolean(summary.underDevelopment));
   const [maxPasses, setMaxPasses] = useState(String(summary.maxPasses));
+  const [maxPassesPerFamily, setMaxPassesPerFamily] = useState(String(summary.maxPassesPerFamily || 2));
   const [eventTime, setEventTime] = useState(summary.eventTime || "");
   const [eventVenue, setEventVenue] = useState(summary.eventVenue || "");
   const [saleStartDate, setSaleStartDate] = useState(summary.saleStartDate || "2026-12-07");
@@ -1966,6 +1892,7 @@ function SettingsModal({
               salesOpen,
               underDevelopment,
               maxPasses: Number(maxPasses),
+              maxPassesPerFamily: Number(maxPassesPerFamily),
               eventTime,
               eventVenue,
               saleStartDate,
@@ -2002,7 +1929,7 @@ function SettingsModal({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
-                Max Adult Passes
+                Max Available Passes
               </label>
               <input
                 type="number"
@@ -2024,6 +1951,21 @@ function SettingsModal({
                 className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-bold text-[#002f76]"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
+              Max Additional Passes Per Family
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={maxPassesPerFamily}
+              onChange={(e) => setMaxPassesPerFamily(e.target.value)}
+              className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-bold text-[#002f76]"
+            />
+            <p className="mt-1 text-[11px] text-[#64748b]">Counts pending and verified paid purchases made by the same family.</p>
           </div>
 
           <div>
