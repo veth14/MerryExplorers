@@ -349,7 +349,7 @@ export const PAYMENT_TERMS = {
   downpaymentPct: 60,
   balancePct: 40,
   balanceDue: "6th session",
-  interestRate: "4% per week, compounded every Monday",
+  interestRate: "4% per week, compounded every Monday starting the Monday after the 6th-session due date",
   methods: ["Mari Bank", "BPI", "GCash"],
   nonRefundable: true,
 } as const;

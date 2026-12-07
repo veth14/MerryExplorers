@@ -2731,7 +2731,7 @@ function AdminPaymentsPageInner() {
                         )}
                       </div>
                       <div style={{ fontSize: "11px", color: "#475569", marginTop: "3px" }}>
-                        Overdue interest (4% weekly, compounded) starts on the first Monday on or after this due date. Set a custom date here to override the automatic 6th session calculation.
+                        Overdue interest (4% weekly, compounded) starts on the first Monday after this due date. If the due date is Monday, interest starts the following Monday. Set a custom date here to override the automatic 6th session calculation.
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>

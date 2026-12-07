@@ -168,7 +168,7 @@ export async function POST(
                   </table>
                   ${interest > 0
                     ? `<p style="margin:12px 0 0;color:#b45309;font-size:12px;line-height:1.5">⚠️ This amount includes ${weeksOfInterest} week${weeksOfInterest === 1 ? "" : "s"} of overdue interest, compounded at ${(WEEKLY_INTEREST_RATE * 100).toLocaleString()}% per week.</p>`
-                    : `<p style="margin:12px 0 0;color:#b45309;font-size:12px;line-height:1.5">⚠️ The remaining balance is due on the 6th session. A ${(WEEKLY_INTEREST_RATE * 100).toLocaleString()}% weekly compounded interest applies to overdue balances.</p>`}
+                    : `<p style="margin:12px 0 0;color:#b45309;font-size:12px;line-height:1.5">⚠️ The remaining balance is due on the 6th session. Overdue balances accrue ${(WEEKLY_INTEREST_RATE * 100).toLocaleString()}% weekly compounded interest starting the first Monday after the due date. If the due date is Monday, interest starts the following Monday.</p>`}
                   ${terms.dueDate ? `<p style="margin:5px 0 0;color:#92400e;font-size:12px">Balance due date: ${fmtIsoDate(terms.dueDate)}</p>` : ""}
                 </div>
 

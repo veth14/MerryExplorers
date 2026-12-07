@@ -80,7 +80,7 @@ export default function AdventureBalanceEmailPreviewPage() {
               </dl>
               {currentBalanceRemaining > 0 && (
                 <p className="mt-4 text-xs leading-relaxed text-amber-800">
-                  The remaining Adventure {sample.adventure} balance is due on the 6th session. A 4% weekly compounded interest applies to overdue balances.
+                  The remaining Adventure {sample.adventure} balance is due on the 6th session. Overdue balances accrue 4% weekly compounded interest starting the first Monday after the due date. If the due date is Monday, interest starts the following Monday.
                 </p>
               )}
             </section>

@@ -828,7 +828,7 @@ function WaiverAgreementText() {
       <p style={{ fontWeight: "700" }}>💡 Trailblazer: Brave Explorer — Prepare for What&apos;s Next</p>
       <ul><li>Ages 3–4.11 | ₱6,900 | 18 sessions | 1 hr 15 mins/face-to-face session/shift to online</li></ul>
       <h3>3. REGISTRATION, PAYMENTS &amp; PENALTIES</h3>
-      <p>60% non-refundable reservation fee upon registration. 40% balance due on or before the 6th session. 4% weekly compounded interest on overdue balances. Accepted payments: Cash, GCash, BDO Bank Transfer, Credit/Debit Card (via GCash QR).</p>
+      <p>60% non-refundable reservation fee upon registration. 40% balance due on or before the 6th session. Overdue balances accrue 4% weekly compounded interest starting the first Monday after the due date. If the due date is Monday, that day is the payment deadline and interest starts the following Monday. Accepted payments: Cash, GCash, BDO Bank Transfer, Credit/Debit Card (via GCash QR).</p>
       <h3>4. ATTENDANCE, ABSENCES &amp; MAKE-UP SESSIONS</h3>
       <p>Make-up sessions are subject to availability and must be completed within the current Adventure. Unused make-ups do not carry over. Merry Explorers may reschedule sessions due to force majeure with a complimentary make-up session.</p>
       <h3>5. PHOTO &amp; VIDEO HIGHLIGHTS</h3>

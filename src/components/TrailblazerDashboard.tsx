@@ -904,10 +904,10 @@ export default function TrailblazerDashboard(p: Props) {
                                                 <span>
                                                     {overdue
                                                         ? `Interest (${pct(WEEKLY_INTEREST_RATE)}% compounded, ${terms.mondays} Monday${terms.mondays > 1 ? "s" : ""})`
-                                                        : `Interest (${pct(WEEKLY_INTEREST_RATE)}% compounded every Monday)`}
+                                                        : `Interest (${pct(WEEKLY_INTEREST_RATE)}% compounded weekly, starting the Monday after the due date)`}
                                                     {!overdue && (
                                                         <small>
-                                                            {terms.interestStart ? `None yet. First charge Monday, ${fmtIsoDate(terms.interestStart)}` : "Starts the Monday after session 6"}
+                                                            {terms.interestStart ? `None yet. First charge Monday, ${fmtIsoDate(terms.interestStart)}` : "Starts the first Monday after the session 6 due date"}
                                                         </small>
                                                     )}
                                                 </span>
@@ -921,7 +921,7 @@ export default function TrailblazerDashboard(p: Props) {
 
                             {!fullyPaid && (
                                 <p className="vp-sub" style={{ marginTop: 14 }}>
-                                    📌 Unpaid balances after the due date accrue <b>{pct(WEEKLY_INTEREST_RATE)}% compounded every Monday</b>. Only verified payments reduce your balance.
+                                    📌 Unpaid balances accrue <b>{pct(WEEKLY_INTEREST_RATE)}% weekly compounded interest starting the first Monday after the due date</b>. If the due date is Monday, interest starts the following Monday. Only verified payments reduce your balance.
                                 </p>
                             )}
                         </>

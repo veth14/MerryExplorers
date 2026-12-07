@@ -679,7 +679,7 @@ export default function PaymentPage() {
                     Balance due on session 6: {new Date(`${regData.balanceInfo.dueDate}T12:00:00Z`).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", month: "long", day: "numeric", year: "numeric" })}.
                     {regData.balanceInfo.interestStart
                       ? ` 4% weekly compounded interest starts ${new Date(`${regData.balanceInfo.interestStart}T12:00:00Z`).toLocaleDateString("en-PH", { timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric", year: "numeric" })}.`
-                      : " 4% weekly compounded interest applies after the due date."}
+                      : " 4% weekly compounded interest starts the first Monday after the due date."}
                   </div>}
                 </div>
               </div>

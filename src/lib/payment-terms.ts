@@ -60,8 +60,9 @@ export function fmtIsoDate(iso: string) {
     return new Date(iso + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-// How many Mondays have passed from the due date onward.
-// A due date that falls on a Monday counts as the first interest Monday.
+// How many interest Mondays have passed strictly after the due date.
+// If the 6th-session due date is Monday, that day is still the payment deadline;
+// interest starts the following Monday.
 // `now` is the "as of" moment: today by default, or the date the parent actually paid.
 // NOTE: holidays / suspensions are intentionally NOT skipped here. Once a student's
 // 6th session has occurred, interest accrues every Monday regardless of whether that
@@ -69,6 +70,7 @@ export function fmtIsoDate(iso: string) {
 // 6th-session due date), never for interest-week counting.
 export function countMondaysAfter(dueIso: string, now = new Date()) {
     const d = new Date(dueIso + "T00:00:00");
+    d.setDate(d.getDate() + 1);
     let count = 0;
     while (d <= now) {
         if (d.getDay() === 1) count++;
@@ -110,10 +112,11 @@ export function getRegistrationItems(reg: any): FeeItem[] {
     return items;
 }
 
-// First Monday on or after the due date: the first day 4% is charged.
+// First Monday strictly after the due date: the first day 4% is charged.
 // NOTE: holidays are NOT skipped here — interest accrues on all Mondays once session 6 passes.
 export function firstInterestDate(dueIso: string): string {
     const d = new Date(dueIso + "T00:00:00");
+    d.setDate(d.getDate() + 1);
     const pad = (n: number) => String(n).padStart(2, "0");
     while (true) {
         if (d.getDay() === 1) {
