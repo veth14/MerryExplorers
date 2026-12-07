@@ -58,6 +58,8 @@ async function getPublicEvents(month: string): Promise<CalendarEvent[]> {
       notes: d.notes,
       description: d.description || undefined,
       instructions: d.instructions || undefined,
+      actionUrl: d.actionUrl || undefined,
+      actionLabel: d.actionLabel || undefined,
       imageUrl: d.imageUrl || undefined,
       autoAdded: d.autoAdded,
     }));
@@ -117,6 +119,8 @@ async function getUpcomingPublicEvents(limit = 4): Promise<CalendarEvent[]> {
       notes: d.notes,
       description: d.description || undefined,
       instructions: d.instructions || undefined,
+      actionUrl: d.actionUrl || undefined,
+      actionLabel: d.actionLabel || undefined,
       imageUrl: d.imageUrl || undefined,
       autoAdded: d.autoAdded,
     }));

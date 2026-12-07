@@ -34,6 +34,13 @@ export async function hasDuplicatePaymentReference(
     db.collection("student_registrations").findOne(regQuery, { projection: { _id: 1 } }),
     db.collection("parent_accounts").findOne(paymentReferenceQuery, { projection: { _id: 1 } }),
     db.collection("accounts").findOne(paymentReferenceQuery, { projection: { _id: 1 } }),
+    db.collection("event_passes").findOne(
+      {
+        referenceNumber: referencePattern,
+        status: { $nin: ["rejected", "voided"] },
+      },
+      { projection: { _id: 1 } }
+    ),
   ]);
 
   return matches.some(Boolean);

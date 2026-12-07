@@ -281,7 +281,17 @@ export function EventDetailModal({
           </div>
 
           {/* Footer CTAs */}
-          <div className="shrink-0 px-6 sm:px-8 pb-8 sm:pb-6 pt-4 border-t border-[#edf2f7] flex flex-col sm:flex-row items-center gap-3">
+          <div className="shrink-0 px-6 sm:px-8 pb-8 sm:pb-6 pt-4 border-t border-[#edf2f7] flex flex-col sm:flex-row items-center gap-3 flex-wrap">
+            {event.actionUrl && (
+              <Link
+                href={event.actionUrl}
+                onClick={onClose}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[13.5px] font-black shadow-md hover:shadow-lg transition-all active:scale-95"
+              >
+                <span>{event.actionLabel || "🎟️ Get Adult Pass"}</span>
+                <span>→</span>
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => openCalendarEvent(event)}
@@ -433,6 +443,16 @@ function FeaturedEventCard({ event }: { event: CalendarEvent }) {
 
           {/* Action Buttons */}
           <div className="pt-6 mt-4 border-t border-[#edf2f7] flex items-center justify-between gap-3 flex-wrap">
+            {event.actionUrl && (
+              <Link
+                href={event.actionUrl}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[12.5px] font-black shadow-sm transition-all active:scale-95"
+              >
+                <span>{event.actionLabel || "🎟️ Get Adult Pass"}</span>
+                <span>→</span>
+              </Link>
+            )}
             {isToday ? (
               <>
                 <button
@@ -637,7 +657,17 @@ function EventCard({ event, index }: { event: CalendarEvent; index: number }) {
             )}
           </div>
 
-          <div className="pt-3.5 border-t border-[#f1f5f9] flex items-center justify-between gap-2">
+          <div className="pt-3.5 border-t border-[#f1f5f9] flex items-center justify-between gap-2 flex-wrap">
+            {event.actionUrl && (
+              <Link
+                href={event.actionUrl}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFC107] hover:bg-[#ffb300] text-[#002f76] border-2 border-[#002f76] text-[12px] font-black shadow-xs transition-all active:scale-95 mb-1"
+              >
+                <span>{event.actionLabel || "🎟️ Get Adult Pass"}</span>
+                <span>→</span>
+              </Link>
+            )}
             {isToday ? (
               <>
                 <button

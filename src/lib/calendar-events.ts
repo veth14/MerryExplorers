@@ -67,6 +67,8 @@ export interface CalendarEvent {
   adventureNumber?: number;   // Adventure cycle linked from Programs settings
   description?: string; // Public-facing event description shown on landing page & public calendar
   instructions?: string; // Public-facing event instructions shown in event details
+  actionUrl?: string | null; // Optional CTA link shown on public calendar/event modal
+  actionLabel?: string | null; // Optional CTA button label
   notes?: string;       // Admin-only internal notes
   imageUrl?: string;    // Optional event photo (1080x1080 square or 1920x1080 presentation)
   autoAdded?: boolean;

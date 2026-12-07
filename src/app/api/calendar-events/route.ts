@@ -71,6 +71,8 @@ export async function GET(req: NextRequest) {
         adventureNumber: Number.isInteger(d.adventureNumber) ? d.adventureNumber : undefined,
         description: d.description || undefined,
         instructions: d.instructions || undefined,
+        actionUrl: d.actionUrl || undefined,
+        actionLabel: d.actionLabel || undefined,
         notes: d.notes,
         imageUrl: d.imageUrl || undefined,
         autoAdded: d.autoAdded,
@@ -129,7 +131,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { title, type, startDate, endDate, visibility, description, instructions, notes, imageUrl, programKey, programKeys, adventureNumber } = body;
+    const { title, type, startDate, endDate, visibility, description, instructions, actionUrl, actionLabel, notes, imageUrl, programKey, programKeys, adventureNumber } = body;
 
     if (!title?.trim() || !type || !startDate || !visibility) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -163,6 +165,8 @@ export async function POST(req: NextRequest) {
       ...(Number.isInteger(adventureNumber) && adventureNumber > 0 ? { adventureNumber } : {}),
       description: description?.trim() || null,
       instructions: instructions?.trim() || null,
+      actionUrl: typeof actionUrl === "string" && /^(\/(?!\/)|https:\/\/)/i.test(actionUrl.trim()) ? actionUrl.trim() : null,
+      actionLabel: typeof actionLabel === "string" && actionLabel.trim() ? actionLabel.trim() : null,
       notes: notes?.trim() || null,
       imageUrl: imageUrl?.trim() || null,
       autoAdded: false,
@@ -203,7 +207,7 @@ export async function PUT(req: NextRequest) {
     if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
     const body = await req.json();
-    const { title, type, startDate, endDate, visibility, description, instructions, notes, hidden, imageUrl, programKey, programKeys, adventureNumber } = body;
+    const { title, type, startDate, endDate, visibility, description, instructions, actionUrl, actionLabel, notes, hidden, imageUrl, programKey, programKeys, adventureNumber } = body;
 
     const { db } = await connectToDatabase();
 
@@ -223,6 +227,12 @@ export async function PUT(req: NextRequest) {
     if (visibility !== undefined) update.visibility = visibility;
     if (description !== undefined) update.description = description?.trim() || null;
     if (instructions !== undefined) update.instructions = instructions?.trim() || null;
+    if (actionUrl !== undefined) {
+      update.actionUrl = typeof actionUrl === "string" && /^(\/(?!\/)|https:\/\/)/i.test(actionUrl.trim())
+        ? actionUrl.trim()
+        : null;
+    }
+    if (actionLabel !== undefined) update.actionLabel = actionLabel?.trim() || null;
     if (notes !== undefined) update.notes = notes?.trim() || null;
     if (imageUrl !== undefined) update.imageUrl = imageUrl?.trim() || null;
     if (programKeys !== undefined || programKey !== undefined) {

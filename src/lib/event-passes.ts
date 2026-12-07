@@ -1,0 +1,703 @@
+import crypto from "crypto";
+import { ObjectId, type Db } from "mongodb";
+import nodemailer from "nodemailer";
+import { getAdventureCycleRegistrationQuery } from "@/lib/adventure-cycle";
+
+export const CHRISTMAS_EVENT_KEY = "christmas-party-2026";
+export const CHRISTMAS_SETTINGS_KEY = "christmas_party_passes_2026";
+export const DEFAULT_MAX_PASSES = 20;
+export const MAX_PASSES_PER_ORDER = 5;
+export const ADV3_PASS_PRICE = 550;
+export const REGULAR_PASS_PRICE = 600;
+export const CHRISTMAS_SALE_START_DATE = "2026-12-07";
+export const CHRISTMAS_EVENT_DATE = "2026-12-19";
+
+export const SUPPORTED_PASS_METHODS = ["gcash", "bpi", "mari-bank"] as const;
+export type PassPaymentMethod = (typeof SUPPORTED_PASS_METHODS)[number];
+
+export type PassStatus = "pending_verification" | "verified" | "rejected" | "voided";
+
+export interface PassAttendee {
+  id: string;
+  fullName: string;
+  ticketNumber: string | null;
+  ticketToken?: string | null;
+  checkedIn: boolean;
+  checkedInAt: string | Date | null;
+  checkedInBy: string | null;
+}
+
+export interface FamilyClaimInfo {
+  matchedBy: "email" | "phone" | "child_lookup" | "none";
+  lookupChildInput: string | null;
+  matchedRegistrationId: string | null;
+  matchedChildName: string | null;
+  matchedParentName: string | null;
+}
+
+export interface ChristmasPassSettings {
+  _key: string;
+  eventKey: string;
+  eventTitle: string;
+  eventDate: string;
+  eventTime: string;
+  eventVenue: string;
+  saleStartDate: string;
+  salesOpen: boolean;
+  underDevelopment?: boolean;
+  maxPasses: number;
+  reservedCount: number;
+  ticketSeq: number;
+  adv3Price: number;
+  regularPrice: number;
+  updatedAt?: Date | string;
+}
+
+export interface ChristmasPassOrder {
+  _id?: ObjectId | string;
+  id?: string;
+  eventKey: string;
+  orderCode: string;
+  status: PassStatus;
+  quantity: number;
+  attendees: PassAttendee[];
+  buyerEmail: string;
+  buyerContactNumber: string;
+  pricingTier: "adventure3" | "regular";
+  unitPrice: number;
+  expectedTotal: number;
+  amountPaid: number;
+  paymentMethod: PassPaymentMethod;
+  referenceNumber: string;
+  receiptUrl: string;
+  receiptPublicId: string;
+  familyClaim: FamilyClaimInfo;
+  acknowledgementAccepted: boolean;
+  confirmationEmailSent: boolean;
+  confirmationEmailSentAt: Date | string | null;
+  reviewedBy: string | null;
+  reviewedAt: Date | string | null;
+  reviewNote: string | null;
+  submittedAt: Date | string;
+  createdAt: Date | string;
+  updatedAt: Date | string;
+}
+
+const esc = (v: unknown) =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+
+const peso = (n: number) =>
+  `₱${Number(n || 0).toLocaleString("en-PH", {
+    minimumFractionDigits: Number.isInteger(Number(n || 0)) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const METHOD_LABELS: Record<string, string> = {
+  gcash: "GCash",
+  bpi: "BPI",
+  "mari-bank": "Mari Bank",
+};
+
+export function normalizePhoneDigits(phone: unknown): string {
+  const digits = String(phone ?? "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+export function formatTicketNumber(seq: number): string {
+  return `MX-XMAS-${String(seq).padStart(2, "0")}`;
+}
+
+export function generateTicketToken(): string {
+  return crypto.randomBytes(16).toString("hex");
+}
+
+export function getPublicAppOrigin(requestUrl?: string): string {
+  const configured =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_PUBLIC_BASE_URL;
+  if (configured) return configured.replace(/\/$/, "");
+  if (requestUrl) {
+    try {
+      const origin = new URL(requestUrl).origin;
+      if (origin && !origin.includes("localhost") && !origin.includes("127.0.0.1")) {
+        return origin;
+      }
+    } catch { /* ignore */ }
+  }
+  return "https://merry-explorers.vercel.app";
+}
+
+/**
+ * Parses a scanned QR string or typed ticket code into a token or ticket number.
+ * Supports: full ticket URL, path fragment, raw 32-char hex token, or "MX-XMAS-XX".
+ */
+export function parseScannedPassCode(raw: unknown): {
+  type: "token" | "ticketNumber" | "unknown";
+  value: string;
+} {
+  const text = String(raw ?? "").trim();
+  if (!text) return { type: "unknown", value: "" };
+
+  const urlMatch = text.match(/\/christmas-party\/ticket\/([a-f0-9]{16,64})/i);
+  if (urlMatch?.[1]) {
+    return { type: "token", value: urlMatch[1].toLowerCase() };
+  }
+
+  if (/^[a-f0-9]{16,64}$/i.test(text)) {
+    return { type: "token", value: text.toLowerCase() };
+  }
+
+  const normalizedCode = text.toUpperCase().replace(/\s+/g, "");
+  if (/^MX-XMAS-\d+$/i.test(normalizedCode)) {
+    return { type: "ticketNumber", value: normalizedCode };
+  }
+
+  return { type: "unknown", value: text };
+}
+
+export function generateOrderCode(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `XMAS-${code}`;
+}
+
+/**
+ * Ensures the singleton settings/quota document for the 2026 Christmas Party exists.
+ */
+export async function ensureChristmasPassSettings(db: Db): Promise<ChristmasPassSettings> {
+  const now = new Date();
+  const res = await db.collection("settings").findOneAndUpdate(
+    { _key: CHRISTMAS_SETTINGS_KEY },
+    {
+      $setOnInsert: {
+        _key: CHRISTMAS_SETTINGS_KEY,
+        eventKey: CHRISTMAS_EVENT_KEY,
+        eventTitle: "Merry Explorers Christmas Party",
+        eventDate: CHRISTMAS_EVENT_DATE,
+        eventTime: "To be announced",
+        eventVenue: "Merry Explorers Center, 2nd floor, Starla 88 Bldg., Camarin Road, Caloocan",
+        saleStartDate: CHRISTMAS_SALE_START_DATE,
+        salesOpen: true,
+        underDevelopment: true,
+        maxPasses: DEFAULT_MAX_PASSES,
+        reservedCount: 0,
+        ticketSeq: 0,
+        adv3Price: ADV3_PASS_PRICE,
+        regularPrice: REGULAR_PASS_PRICE,
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    { upsert: true, returnDocument: "after" }
+  );
+  return (res as unknown as ChristmasPassSettings);
+}
+
+/**
+ * Recalculates occupied pass count from live pending_verification + verified orders
+ * so rejected/voided/deleted orders always return slots cleanly to the 20-pass quota.
+ */
+export async function reconcilePassQuota(db: Db, eventKey = CHRISTMAS_EVENT_KEY): Promise<number> {
+  const agg = await db
+    .collection("event_passes")
+    .aggregate([
+      {
+        $match: {
+          eventKey,
+          status: { $in: ["pending_verification", "verifying", "verified"] },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalQuantity: { $sum: "$quantity" },
+        },
+      },
+    ])
+    .toArray();
+
+  const total = Number(agg[0]?.totalQuantity || 0);
+  await db.collection("settings").updateOne(
+    { _key: CHRISTMAS_SETTINGS_KEY },
+    { $set: { reservedCount: total, updatedAt: new Date() } }
+  );
+  return total;
+}
+
+function normalizeNameTokens(value: unknown): string[] {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function childNamesMatch(inputName: string, firstName: string, lastName: string): boolean {
+  const inputTokens = normalizeNameTokens(inputName);
+  // Require at least first & last name so callers cannot enumerate students by a single first name
+  if (inputTokens.length < 2) return false;
+
+  const firstTokens = normalizeNameTokens(firstName);
+  const lastTokens = normalizeNameTokens(lastName);
+  const fullTokens = [...firstTokens, ...lastTokens];
+  if (fullTokens.length < 2) return false;
+
+  // Exact normalized full match
+  if (inputTokens.join(" ") === fullTokens.join(" ")) return true;
+
+  // First word + last name match (handles omitted middle name/initial)
+  const inputFirst = inputTokens[0];
+  const inputLast = inputTokens[inputTokens.length - 1];
+  const regFirst = firstTokens[0];
+  const regLast = lastTokens[lastTokens.length - 1];
+  return Boolean(
+    inputFirst.length >= 2 &&
+    inputLast.length >= 2 &&
+    inputFirst === regFirst &&
+    inputLast === regLast
+  );
+}
+
+export interface Adventure3MatchResult {
+  eligible: boolean;
+  matchedBy: "email" | "phone" | "child_lookup" | "none";
+  matchedRegistrationId: string | null;
+  matchedChildName: string | null;
+  matchedParentName: string | null;
+}
+
+/**
+ * Checks whether a buyer belongs to a registered (approved/active) Adventure 3 family.
+ * Loads only minimal projected fields from approved/active Adventure 3 records so
+ * spaced phone numbers (e.g. "0929 330 1248") and multi-part names normalize cleanly.
+ */
+export async function findAdventure3FamilyMatch(
+  db: Db,
+  input: { email?: string; phone?: string; childName?: string }
+): Promise<Adventure3MatchResult> {
+  const cleanEmail = String(input.email || "").trim().toLowerCase();
+  const cleanPhone = normalizePhoneDigits(input.phone);
+  const cleanChildInput = String(input.childName || "").trim();
+
+  if (!cleanEmail && cleanPhone.length < 10 && !cleanChildInput) {
+    return {
+      eligible: false,
+      matchedBy: "none",
+      matchedRegistrationId: null,
+      matchedChildName: null,
+      matchedParentName: null,
+    };
+  }
+
+  const renewalSettings = await db.collection("settings").findOne({ _key: "renewal_settings_v2" });
+  const curSetting = (renewalSettings?.programs || []).find((p: any) =>
+    String(p?.programKey || "").toLowerCase().includes("curious")
+  );
+  const adv3StartDate =
+    curSetting?.currentAdventure === 3
+      ? curSetting?.adventureStartDate
+      : curSetting?.nextAdventureStart || null;
+  const cycleOr = getAdventureCycleRegistrationQuery(3, adv3StartDate);
+
+  const [adv3Regs, adv3Students] = await Promise.all([
+    db
+      .collection("student_registrations")
+      .find(
+        {
+          status: { $in: ["approved", "active"] },
+          $or: cycleOr,
+        },
+        {
+          projection: {
+            _id: 1,
+            "parentInfo.name": 1,
+            "parentInfo.email": 1,
+            "parentInfo.phone": 1,
+            "emergencyContact.phone": 1,
+            "childInfo.firstName": 1,
+            "childInfo.lastName": 1,
+          },
+        }
+      )
+      .toArray(),
+    db
+      .collection("students")
+      .find(
+        {
+          adventureNumber: 3,
+          status: { $ne: "voided" },
+        },
+        {
+          projection: {
+            _id: 1,
+            registrationId: 1,
+            "parentInfo.name": 1,
+            "parentInfo.email": 1,
+            "parentInfo.phone": 1,
+            "emergencyContact.phone": 1,
+            "childInfo.firstName": 1,
+            "childInfo.lastName": 1,
+          },
+        }
+      )
+      .toArray(),
+  ]);
+
+  const candidates = [
+    ...adv3Regs.map((r) => ({
+      regId: r._id.toString(),
+      parentEmail: String(r.parentInfo?.email || "").trim().toLowerCase(),
+      parentPhone: normalizePhoneDigits(r.parentInfo?.phone),
+      emergencyPhone: normalizePhoneDigits(r.emergencyContact?.phone),
+      parentName: String(r.parentInfo?.name || "").trim(),
+      firstName: String(r.childInfo?.firstName || "").trim(),
+      lastName: String(r.childInfo?.lastName || "").trim(),
+    })),
+    ...adv3Students.map((s) => ({
+      regId: String(s.registrationId || s._id.toString()),
+      parentEmail: String(s.parentInfo?.email || "").trim().toLowerCase(),
+      parentPhone: normalizePhoneDigits(s.parentInfo?.phone),
+      emergencyPhone: normalizePhoneDigits(s.emergencyContact?.phone),
+      parentName: String(s.parentInfo?.name || "").trim(),
+      firstName: String(s.childInfo?.firstName || "").trim(),
+      lastName: String(s.childInfo?.lastName || "").trim(),
+    })),
+  ];
+
+  // 1. Priority: exact parent email match
+  if (cleanEmail) {
+    const match = candidates.find((c) => c.parentEmail && c.parentEmail === cleanEmail);
+    if (match) {
+      return {
+        eligible: true,
+        matchedBy: "email",
+        matchedRegistrationId: match.regId,
+        matchedChildName: `${match.firstName} ${match.lastName}`.trim(),
+        matchedParentName: match.parentName || null,
+      };
+    }
+  }
+
+  // 2. Priority: contact number match (10-digit suffix)
+  if (cleanPhone.length >= 10) {
+    const match = candidates.find(
+      (c) =>
+        (c.parentPhone.length >= 10 && c.parentPhone === cleanPhone) ||
+        (c.emergencyPhone.length >= 10 && c.emergencyPhone === cleanPhone)
+    );
+    if (match) {
+      return {
+        eligible: true,
+        matchedBy: "phone",
+        matchedRegistrationId: match.regId,
+        matchedChildName: `${match.firstName} ${match.lastName}`.trim(),
+        matchedParentName: match.parentName || null,
+      };
+    }
+  }
+
+  // 3. Fallback: enrolled child's full name match (for relatives buying with a different email/phone)
+  if (cleanChildInput) {
+    const match = candidates.find((c) => childNamesMatch(cleanChildInput, c.firstName, c.lastName));
+    if (match) {
+      return {
+        eligible: true,
+        matchedBy: "child_lookup",
+        matchedRegistrationId: match.regId,
+        matchedChildName: `${match.firstName} ${match.lastName}`.trim(),
+        matchedParentName: match.parentName || null,
+      };
+    }
+  }
+
+  return {
+    eligible: false,
+    matchedBy: "none",
+    matchedRegistrationId: null,
+    matchedChildName: null,
+    matchedParentName: null,
+  };
+}
+
+export async function buildPassConfirmationEmail(
+  order: ChristmasPassOrder,
+  settings: ChristmasPassSettings,
+  baseUrl?: string
+): Promise<{
+  html: string;
+  attachments: NonNullable<nodemailer.SendMailOptions["attachments"]>;
+}> {
+  const appOrigin = (baseUrl || getPublicAppOrigin()).replace(/\/$/, "");
+  const html = buildPassConfirmationEmailHtml(order, settings, appOrigin);
+  return { html, attachments: [] };
+}
+
+export function buildPassConfirmationEmailHtml(
+  order: ChristmasPassOrder,
+  settings: ChristmasPassSettings,
+  appOrigin?: string
+): string {
+  const origin = (appOrigin || getPublicAppOrigin()).replace(/\/$/, "");
+  const eventTitle = settings.eventTitle || "Merry Explorers Christmas Party";
+  const eventTime = settings.eventTime || "To be announced";
+  const eventVenue = settings.eventVenue || "Merry Explorers Center, Caloocan";
+  const tierLabel =
+    order.pricingTier === "adventure3"
+      ? `Adventure 3 Family Rate (${peso(order.unitPrice)}/pass)`
+      : `Standard Guest Rate (${peso(order.unitPrice)}/pass)`;
+
+  const primaryToken = order.attendees.find((a) => a.ticketToken)?.ticketToken || "";
+  const virtualTicketWalletUrl = primaryToken
+    ? `${origin}/christmas-party/ticket/${primaryToken}`
+    : `${origin}/christmas-party/ticket`;
+  const lookupPageUrl = `${origin}/christmas-party/ticket`;
+
+  const passListRows = order.attendees
+    .map((att, idx) => {
+      const individualUrl = att.ticketToken
+        ? `${origin}/christmas-party/ticket/${att.ticketToken}`
+        : "";
+      return `
+      <tr style="background:${idx % 2 === 0 ? "#fffef5" : "#ffffff"};">
+        <td style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
+          <span style="display:inline-block;background:#0033A0;color:#FFD84D;border-radius:8px;padding:4px 10px;font-family:Consolas,Monaco,monospace;font-size:13px;font-weight:900;letter-spacing:0.04em;">
+            ${esc(att.ticketNumber || "PENDING")}
+          </span>
+        </td>
+        <td style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
+          <p style="margin:0;font-size:15px;font-weight:900;color:#002f76;">${esc(att.fullName)}</p>
+          <p style="margin:2px 0 0;font-size:11px;color:#64748b;font-weight:600;">Registered Attendee</p>
+        </td>
+        ${
+          individualUrl && order.attendees.length > 1
+            ? `<td align="right" style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
+                <a href="${esc(individualUrl)}" target="_blank" style="font-size:12px;font-weight:800;color:#0050d5;text-decoration:none;">View Pass →</a>
+              </td>`
+            : ""
+        }
+      </tr>`;
+    })
+    .join("");
+
+  const ticketCards = `
+    <table width="100%" cellpadding="0" cellspacing="0" style="border:2px solid #0033A0;border-radius:16px;overflow:hidden;margin-bottom:18px;">
+      <tr style="background:#0033A0;">
+        <td colspan="${order.attendees.length > 1 ? 3 : 2}" style="padding:10px 14px;font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#FFD84D;">
+          🎟️ Registered Pass${order.attendees.length > 1 ? "es" : ""} (${order.attendees.length})
+        </td>
+      </tr>
+      ${passListRows}
+    </table>
+
+    <div style="background:linear-gradient(135deg,#fff9dc 0%,#fff3c4 100%);border:2px solid #f59e0b;border-radius:16px;padding:20px;text-align:center;">
+      <p style="margin:0 0 6px;font-size:12px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;color:#92400e;">
+        Your Official Event Ticket &amp; Gate QR
+      </p>
+      <p style="margin:0 0 14px;font-size:13px;color:#475569;line-height:1.5;">
+        Open your ticket page on our website to view your <strong>Event Ticket &amp; Gate QR</strong> and check live entrance scan status${order.attendees.length > 1 ? " for all attendees in this order" : ""}.
+      </p>
+      <a href="${esc(virtualTicketWalletUrl)}" target="_blank" style="display:inline-block;background:#0033A0;color:#FFD84D;border:2px solid #002f76;border-radius:12px;padding:13px 24px;font-size:14.5px;font-weight:900;text-decoration:none;">
+        🎟️ View ${order.attendees.length > 1 ? `Your ${order.attendees.length} Tickets` : "Your Ticket"} →
+      </a>
+      <p style="margin:12px 0 0;font-size:11px;color:#64748b;word-break:break-all;">
+        Direct link: <a href="${esc(virtualTicketWalletUrl)}" style="color:#0050d5;">${esc(virtualTicketWalletUrl)}</a>
+      </p>
+      <p style="margin:6px 0 0;font-size:11px;color:#64748b;">
+        Or visit <a href="${esc(lookupPageUrl)}" style="color:#0050d5;">${esc(lookupPageUrl)}</a> anytime with your email &amp; Order Code (<strong>${esc(order.orderCode)}</strong>).
+      </p>
+    </div>`;
+
+  const detailRows: [string, string][] = [
+    ["Order Code", order.orderCode],
+    ["Event", `${eventTitle} (December 19, 2026)`],
+    ["Time", eventTime],
+    ["Venue", eventVenue],
+    ["Pass Rate", tierLabel],
+    ["Passes Issued", `${order.quantity} Adult Pass${order.quantity > 1 ? "es" : ""}`],
+    ["Payment Method", METHOD_LABELS[order.paymentMethod] || order.paymentMethod.toUpperCase()],
+    ["Reference No.", order.referenceNumber || "—"],
+    ["Total Paid", peso(order.amountPaid)],
+  ];
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Christmas Party Adult Pass Confirmed — Merry Explorers</title>
+</head>
+<body style="margin:0;padding:0;background:#eef5ff;font-family:'Segoe UI',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#eef5ff;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:#ffffff;border-radius:24px;overflow:hidden;border:3px solid #ffd84d;box-shadow:0 10px 35px rgba(0,51,160,0.12);">
+
+          <!-- Top Banner -->
+          <tr>
+            <td style="background:#ffd84d;padding:12px 24px;text-align:center;">
+              <p style="margin:0;font-size:12px;font-weight:900;letter-spacing:0.12em;text-transform:uppercase;color:#002f76;">
+                🎄 Official Christmas Party Pass Confirmation 🎟️
+              </p>
+            </td>
+          </tr>
+
+          <!-- Hero Header -->
+          <tr>
+            <td style="background:linear-gradient(135deg,#0033A0 0%,#0055cc 65%,#1a75ff 100%);padding:32px 36px 26px;text-align:center;">
+              <p style="margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:rgba(255,255,255,0.72);">
+                Merry Explorers Playgroup &amp; Learning Center
+              </p>
+              <h1 style="margin:0;font-size:26px;font-weight:900;color:#ffffff;line-height:1.2;">
+                You&apos;re Confirmed for the Christmas Party!
+              </h1>
+              <p style="margin:8px 0 0;font-size:14px;color:rgba(255,255,255,0.88);font-weight:600;">
+                Saturday, December 19, 2026
+              </p>
+            </td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td style="padding:32px 32px 28px;">
+              <p style="margin:0 0 18px;font-size:14.5px;color:#334155;line-height:1.65;">
+                Thank you for completing your payment! Your additional adult pass${order.quantity > 1 ? "es are" : " is"} now <strong>verified and confirmed</strong>. Please save this email and present your Ticket # below on December 19.
+              </p>
+
+              <!-- Ticket Cards -->
+              <div style="margin:0 0 22px;">
+                ${ticketCards}
+              </div>
+
+              <!-- Mandatory Terms & ID Verification Notice -->
+              <div style="background:#fff1f2;border:2px solid #fda4af;border-radius:16px;padding:18px 20px;margin:0 0 24px;">
+                <p style="margin:0 0 8px;font-size:12px;font-weight:900;letter-spacing:0.08em;text-transform:uppercase;color:#be123c;">
+                  ⚠️ Important Reminders &amp; Gate Verification
+                </p>
+                <ul style="margin:0;padding-left:18px;font-size:13.5px;color:#881337;line-height:1.7;font-weight:700;">
+                  <li>This pass is <strong>NON-REFUNDABLE</strong> and <strong>NON-TRANSFERABLE</strong>.</li>
+                  <li>Each QR pass is strictly valid for <strong>ONE-TIME SCAN ONLY</strong> at the entrance.</li>
+                  <li><strong>Please bring a valid ID on the day (December 19, 2026)</strong> for verification at the entrance. Only the registered attendee name printed on the ticket will be admitted.</li>
+                </ul>
+              </div>
+
+              <!-- Summary Table -->
+              <p style="margin:0 0 8px;font-size:11px;font-weight:800;letter-spacing:0.1em;color:#0033A0;text-transform:uppercase;">
+                Pass &amp; Payment Summary
+              </p>
+              <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2eaf8;border-radius:12px;overflow:hidden;font-size:13.5px;">
+                ${detailRows
+      .map(
+        ([label, val], i) => `
+                  <tr style="background:${i % 2 === 0 ? "#f8faff" : "#ffffff"};">
+                    <td style="padding:10px 14px;color:#64748b;font-weight:600;">${esc(label)}</td>
+                    <td style="padding:10px 14px;text-align:right;color:#0f172a;font-weight:700;">${esc(val)}</td>
+                  </tr>`
+      )
+      .join("")}
+              </table>
+
+              <p style="margin:22px 0 0;font-size:13.5px;color:#475569;text-align:center;line-height:1.6;">
+                See you at the Christmas Party! For questions, reach out to us via our official Facebook page. 🎄💛
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background:#f8faff;border-top:2px dashed #ffd84d;padding:18px 28px;text-align:center;">
+              <p style="margin:0;font-size:12px;color:#64748b;line-height:1.6;">
+                <strong style="color:#0033A0;">Merry Explorers Playgroup &amp; Learning Center</strong><br/>
+                📍 ${esc(eventVenue)}
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export function buildPassReceiptAckEmailHtml(
+  order: ChristmasPassOrder
+): string {
+  const names = order.attendees.map((a) => esc(a.fullName)).join(", ");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /></head>
+<body style="margin:0;padding:0;background:#eef5ff;font-family:'Segoe UI',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#eef5ff;padding:28px 16px;">
+    <tr><td align="center">
+      <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:20px;overflow:hidden;border:2px solid #bfdbfe;">
+        <tr><td style="background:#0033A0;padding:24px 28px;text-align:center;">
+          <p style="margin:0 0 4px;font-size:11px;font-weight:800;letter-spacing:0.14em;color:#ffd84d;text-transform:uppercase;">Merry Explorers Christmas Party · Dec 19</p>
+          <h1 style="margin:0;font-size:22px;font-weight:900;color:#ffffff;">Payment Receipt Received ⏳</h1>
+        </td></tr>
+        <tr><td style="padding:28px;">
+          <p style="margin:0 0 14px;font-size:14.5px;color:#334155;line-height:1.65;">
+            Hi there! We have received your Additional Adult Pass order (<strong>${esc(order.orderCode)}</strong>) for <strong>${order.quantity} pass${order.quantity > 1 ? "es" : ""}</strong> (${names}).
+          </p>
+          <div style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:14px 16px;margin-bottom:18px;font-size:13.5px;color:#92400e;">
+            Your slot${order.quantity > 1 ? "s are" : " is"} currently reserved while our admin team verifies your receipt (${esc(METHOD_LABELS[order.paymentMethod] || order.paymentMethod)} · Ref: <strong>${esc(order.referenceNumber)}</strong>). Once verified, your official <strong>Ticket # confirmation</strong> will be sent to this email.
+          </div>
+          <p style="margin:0;font-size:12.5px;color:#64748b;line-height:1.6;">
+            Reminder: All Christmas Party passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>. Valid ID matching the registered name will be required at the venue on December 19, 2026.
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+}
+
+export function createMailerTransporter() {
+  if (process.env.GMAIL_CLIENT_ID) {
+    return nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        type: "OAuth2",
+        user: process.env.EMAIL_USER || "merryexplorerscenter@gmail.com",
+        clientId: process.env.GMAIL_CLIENT_ID,
+        clientSecret: process.env.GMAIL_CLIENT_SECRET,
+        refreshToken: process.env.GMAIL_REFRESH_TOKEN,
+      } as any,
+    });
+  }
+  return nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: process.env.EMAIL_USER,
+      pass: process.env.EMAIL_PASS,
+    },
+  });
+}
+
+export async function sendChristmasPassEmail(opts: {
+  to: string;
+  subject: string;
+  html: string;
+  attachments?: nodemailer.SendMailOptions["attachments"];
+}): Promise<boolean> {
+  if (!opts.to || (!process.env.EMAIL_USER && !process.env.GMAIL_CLIENT_ID)) {
+    return false;
+  }
+  const fromAddress = process.env.EMAIL_USER || "merryexplorerscenter@gmail.com";
+  const transporter = createMailerTransporter();
+  await transporter.sendMail({
+    from: `"Merry Explorers" <${fromAddress}>`,
+    to: opts.to,
+    subject: opts.subject,
+    html: opts.html,
+    ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
+  });
+  return true;
+}

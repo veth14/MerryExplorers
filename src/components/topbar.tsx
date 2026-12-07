@@ -111,7 +111,9 @@ export function Topbar({ title, description, onMenuClick }: TopbarProps) {
     const title = notification.title || "";
     // Resolve known notification types in the client too, so an old or stale
     // stored link cannot send a notification to an unrelated section.
-    const destination = /discovery day|quiz result/i.test(title)
+    const destination = /christmas party|adult pass|event pass/i.test(title)
+      ? "/admin/event-passes"
+      : /discovery day|quiz result/i.test(title)
       ? "/admin/discovery-day"
       : /payment receipt|balance payment/i.test(title)
         ? "/admin/payments"

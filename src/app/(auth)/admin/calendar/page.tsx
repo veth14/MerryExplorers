@@ -421,6 +421,8 @@ function EventFormModal({
   const descriptionInputRef = useRef<HTMLTextAreaElement>(null);
   const descriptionSelectionRef = useRef({ start: 0, end: 0 });
   const [instructions, setInstructions] = useState(initial?.instructions || "");
+  const [actionUrl, setActionUrl] = useState(initial?.actionUrl || "");
+  const [actionLabel, setActionLabel] = useState(initial?.actionLabel || "");
   const [notes, setNotes] = useState(initial?.notes || "");
   const [imageUrl, setImageUrl] = useState(initial?.imageUrl || "");
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -507,6 +509,8 @@ function EventFormModal({
       adventureNumber: selectedAdventureNumber ?? undefined,
       description: description.trim() || undefined,
       instructions: instructions.trim() || undefined,
+      actionUrl: actionUrl.trim() || undefined,
+      actionLabel: actionLabel.trim() || undefined,
       notes: notes.trim() || undefined,
       imageUrl: imageUrl.trim() || undefined,
     });
@@ -969,6 +973,33 @@ function EventFormModal({
               className="w-full rounded-2xl border-2 border-[#e2e8f0] bg-[#f8faff] px-4 py-3 text-[13px] font-medium text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white transition-all resize-y shadow-xs"
             />
             <p className="text-[10.5px] text-[#9aa3b2]">Parents can read these instructions from the event details on the public calendar.</p>
+          </div>
+
+          <div className="pt-2 border-t border-[#edf2f7] grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-widest text-[#002f76] mb-1">
+                Action Button Link <span className="font-normal text-[#64748b] normal-case">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={actionUrl}
+                onChange={(e) => setActionUrl(e.target.value)}
+                placeholder="e.g. /christmas-party"
+                className="w-full rounded-xl border-2 border-[#e2e8f0] bg-[#f8faff] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase tracking-widest text-[#002f76] mb-1">
+                Action Button Label <span className="font-normal text-[#64748b] normal-case">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={actionLabel}
+                onChange={(e) => setActionLabel(e.target.value)}
+                placeholder="e.g. Get Adult Pass 🎟️"
+                className="w-full rounded-xl border-2 border-[#e2e8f0] bg-[#f8faff] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white"
+              />
+            </div>
           </div>
 
           {/* Section 4: Event Photo / Banner (Optional) */}

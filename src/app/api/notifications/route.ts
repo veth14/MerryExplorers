@@ -24,7 +24,9 @@ export async function GET(request: Request) {
     const mapped = notifications.map(n => {
       const title = String(n.title || "");
       // Correct previously stored destinations too, so older notifications still go to the right section.
-      const link = /discovery day|quiz result/i.test(title)
+      const link = /christmas party|adult pass|event pass/i.test(title)
+        ? "/admin/event-passes"
+        : /discovery day|quiz result/i.test(title)
         ? "/admin/discovery-day"
         : /payment receipt|balance payment/i.test(title)
           ? "/admin/payments"

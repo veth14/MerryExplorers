@@ -11,12 +11,22 @@ const DiscoverFitSection = nextDynamic(() => import("@/components/landing/discov
 const UniformSection = nextDynamic(() => import("@/components/landing/uniform").then(mod => mod.UniformSection));
 const AboutSection = nextDynamic(() => import("@/components/landing/about").then(mod => mod.AboutSection));
 const CalendarSection = nextDynamic(() => import("@/components/landing/calendar-section").then(mod => mod.CalendarSection));
+const ChristmasPassBanner = nextDynamic(() => import("@/components/landing/christmas-pass-banner").then(mod => mod.ChristmasPassBanner));
 const ParentPortalCTA = nextDynamic(() => import("@/components/landing/parent-portal-cta").then(mod => mod.ParentPortalCTA));
 const SiteFooter = nextDynamic(() => import("@/components/landing/site-footer").then(mod => mod.SiteFooter));
 
 import { connectToDatabase } from "@/lib/mongodb";
 import { computeAdventureBadge } from "@/lib/adventure-badge";
 import { ProgramRenewalEntry } from "@/app/api/renewal-settings/route";
+import {
+  ADV3_PASS_PRICE,
+  CHRISTMAS_EVENT_KEY,
+  CHRISTMAS_SALE_START_DATE,
+  DEFAULT_MAX_PASSES,
+  ensureChristmasPassSettings,
+  REGULAR_PASS_PRICE,
+} from "@/lib/event-passes";
+import type { ChristmasPassBannerSummary } from "@/components/landing/christmas-pass-banner";
 import {
   CalendarEvent,
   CalendarEventType,
@@ -87,6 +97,8 @@ async function getUpcomingCalendarEvents(): Promise<CalendarEvent[]> {
         programKeys: pKeys,
         description: d.description || undefined,
         instructions: d.instructions || undefined,
+        actionUrl: d.actionUrl || undefined,
+        actionLabel: d.actionLabel || undefined,
         notes: d.notes || undefined,
         imageUrl: d.imageUrl || undefined,
         autoAdded: d.autoAdded,
@@ -120,10 +132,53 @@ async function getUpcomingCalendarEvents(): Promise<CalendarEvent[]> {
   }
 }
 
+async function getChristmasPassSummary(): Promise<ChristmasPassBannerSummary | null> {
+  try {
+    const { db } = await connectToDatabase();
+    const settings = await ensureChristmasPassSettings(db);
+    const maxPasses = Number(settings.maxPasses) || DEFAULT_MAX_PASSES;
+    const activeOrders = await db
+      .collection("event_passes")
+      .find(
+        {
+          eventKey: CHRISTMAS_EVENT_KEY,
+          status: { $in: ["pending_verification", "verifying", "verified"] },
+        },
+        { projection: { quantity: 1 } }
+      )
+      .toArray();
+    const takenPasses = activeOrders.reduce((sum, o) => sum + (Number(o.quantity) || 0), 0);
+    const remainingPasses = Math.max(0, maxPasses - takenPasses);
+    const todayStr = getManilaDateStr();
+    const saleStartDate = settings.saleStartDate || CHRISTMAS_SALE_START_DATE;
+    const isBeforeStartDate = todayStr < saleStartDate;
+    const isSoldOut = remainingPasses <= 0;
+    const salesOpen = Boolean(settings.salesOpen);
+    const underDevelopment = Boolean(settings.underDevelopment);
+
+    return {
+      eventTitle: settings.eventTitle || "Merry Explorers Christmas Party",
+      eventDate: settings.eventDate || "2026-12-19",
+      salesOpen,
+      underDevelopment,
+      isBeforeStartDate,
+      isSoldOut,
+      canPurchase: !underDevelopment && salesOpen && !isBeforeStartDate && !isSoldOut,
+      maxPasses,
+      remainingPasses,
+      adv3Price: Number(settings.adv3Price) || ADV3_PASS_PRICE,
+      regularPrice: Number(settings.regularPrice) || REGULAR_PASS_PRICE,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default async function LandingPage() {
-  const [initialBadge, upcomingCalendarEvents] = await Promise.all([
+  const [initialBadge, upcomingCalendarEvents, christmasPassSummary] = await Promise.all([
     getHeroBadge(),
     getUpcomingCalendarEvents(),
+    getChristmasPassSummary(),
   ]);
 
   return (
@@ -131,6 +186,7 @@ export default async function LandingPage() {
       <SiteHeader />
       <div className="relative z-10 flex flex-col">
         <HeroSection initialBadge={initialBadge} />
+        <ChristmasPassBanner initialSummary={christmasPassSummary} />
         <HighlightsSection />
         <MissionVisionSection />
         <ProgramsSection />

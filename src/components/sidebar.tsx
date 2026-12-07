@@ -20,6 +20,7 @@ const navItems = [
   { label: "Announcements", href: "/admin/announcements" },
   { label: "Programs", href: "/admin/programs" },
   { label: "Registrations", href: "/admin/registrations" },
+  { label: "Event Passes", href: "/admin/event-passes" },
   { label: "Students & Families", href: "/admin/students" },
   { label: "Renewals", href: "/admin/renewals" },
   { label: "Payments", href: "/admin/payments" },
@@ -244,6 +245,17 @@ function GameIcon({ active }: { active?: boolean }) {
   );
 }
 
+function TicketIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-[17px] h-[17px]">
+      <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+      <path d="M13 5v2" />
+      <path d="M13 17v2" />
+      <path d="M13 11v2" />
+    </svg>
+  );
+}
+
 const iconMap: Record<string, React.ComponentType<{ active?: boolean }>> = {
   Dashboard: DashboardIcon,
   Teachers: TeachersIcon,
@@ -258,6 +270,7 @@ const iconMap: Record<string, React.ComponentType<{ active?: boolean }>> = {
   Announcements: AnnouncementsIcon,
   Programs: DiscoveryDayIcon,
   Registrations: RegistrationsIcon,
+  "Event Passes": TicketIcon,
   Students: StudentsIcon,
   "Students & Families": StudentsIcon,
   Renewals: RenewalsIcon,
@@ -407,7 +420,7 @@ export function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   const adminGroups = [
     {
       title: "Students & Enrollment",
-      items: ["Registrations", "Renewals", "Payments", "Students & Families", "Parents", "Pioneer Families"],
+      items: ["Registrations", "Event Passes", "Renewals", "Payments", "Students & Families", "Parents", "Pioneer Families"],
     },
     {
       title: "Programs & Calendar",
