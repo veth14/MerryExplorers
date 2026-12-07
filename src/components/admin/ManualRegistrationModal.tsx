@@ -43,7 +43,6 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
   const [facebook, setFacebook] = useState("");
   const [program, setProgram] = useState<keyof typeof PROGRAM_SLOTS>("creative-explorer");
   const [classTime, setClassTime] = useState("");
-  const [programFee, setProgramFee] = useState<number>(PROGRAM_SLOTS["creative-explorer"].rate);
   const welcomeKitOrdered = true;
   const [photoConsent, setPhotoConsent] = useState("no");
   const [formsReceived, setFormsReceived] = useState(false);
@@ -58,7 +57,8 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
 
   const programData = PROGRAM_SLOTS[program] as (typeof PROGRAM_SLOTS)[keyof typeof PROGRAM_SLOTS];
   const classOptions = programData?.classes || [];
-  const totalDue = (programFee || 0) + WELCOME_KIT_PRICE;
+  const programFee = programData?.rate || 0;
+  const totalDue = programFee + WELCOME_KIT_PRICE;
   const numericAmountPaid = Number(amountPaid) || 0;
 
   useEffect(() => {
@@ -110,7 +110,6 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
           isNewFamily: true,
           program,
           classTime,
-          customRate: programFee === programData.rate ? undefined : programFee,
           parentInfo: {
             name: parentName.trim(),
             email: parentEmail.trim().toLowerCase(),
@@ -239,7 +238,6 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
               <select required value={program} onChange={(event) => {
                 const nextProgram = event.target.value as keyof typeof PROGRAM_SLOTS;
                 setProgram(nextProgram);
-                setProgramFee(PROGRAM_SLOTS[nextProgram].rate);
                 setClassTime(PROGRAM_SLOTS[nextProgram].classes[0]?.name || "");
               }} className={inputClass}>
                 {Object.entries(PROGRAM_SLOTS).map(([key, item]) => <option key={key} value={key}>{item.name}</option>)}
@@ -267,10 +265,11 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
 
             <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="max-w-xs flex-1">
-                  <span className={labelClass}>Program fee (editable)</span>
-                  <input required type="number" min="1" step="1" value={programFee} onChange={(event) => setProgramFee(Number(event.target.value))} className={inputClass} />
-                </label>
+                <div className="max-w-xs flex-1">
+                  <span className={labelClass}>Program fee</span>
+                  <p className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold text-slate-900">₱{programFee.toLocaleString("en-PH")}</p>
+                  <p className="mt-1 text-[11px] text-slate-500">Uses the configured rate for the selected program.</p>
+                </div>
                 <div className="text-right">
                   <p className="text-xs font-black uppercase tracking-wider text-emerald-900">Registration total</p>
                   <p className="text-lg font-black text-emerald-800">₱{totalDue.toLocaleString("en-PH")}</p>
