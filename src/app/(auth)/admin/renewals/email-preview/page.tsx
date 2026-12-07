@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { auth } from "@/lib/firebase";
 
 const TABS = [
     { key: "registration_preview", label: "📝 Registration Confirmation (All Programs)" },
@@ -14,10 +15,9 @@ type ProgramOption = {
     short: string;
     icon: string;
     isAdv: boolean;
-    advNum?: number;
     classes: { name: string; time: string }[];
     schedule: string;
-    startDate: string;
+    startDate?: string;
     badgeColor: string;
     themeBg: string;
     disclaimerType: "adventure" | "ballet" | "virtual" | "playdate";
@@ -30,13 +30,11 @@ const PROGRAMS: ProgramOption[] = [
         short: "Curious Explorer",
         icon: "🔎",
         isAdv: true,
-        advNum: 2,
         classes: [
             { name: "Morning Session", time: "9:45 AM – 11:00 AM" },
             { name: "Afternoon Session", time: "1:30 PM – 2:45 PM" },
         ],
         schedule: "Monday & Wednesday",
-        startDate: "Monday, October 26, 2026",
         badgeColor: "#b45309",
         themeBg: "#fffbeb",
         disclaimerType: "adventure",
@@ -47,14 +45,12 @@ const PROGRAMS: ProgramOption[] = [
         short: "Creative Explorer",
         icon: "🎨",
         isAdv: true,
-        advNum: 2,
         classes: [
             { name: "Morning Session", time: "9:45 AM – 11:00 AM" },
             { name: "Mid-Day Session", time: "11:15 AM – 12:30 PM" },
             { name: "Afternoon Session", time: "1:30 PM – 2:45 PM" },
         ],
         schedule: "Tuesday & Thursday",
-        startDate: "Tuesday, October 27, 2026",
         badgeColor: "#0284c7",
         themeBg: "#f0f9ff",
         disclaimerType: "adventure",
@@ -65,12 +61,10 @@ const PROGRAMS: ProgramOption[] = [
         short: "Everyday Explorer",
         icon: "🌈",
         isAdv: true,
-        advNum: 2,
         classes: [
             { name: "Mid-Day Session", time: "11:15 AM – 12:30 PM" },
         ],
         schedule: "Monday – Thursday",
-        startDate: "Monday, October 26, 2026",
         badgeColor: "#16a34a",
         themeBg: "#f0fdf4",
         disclaimerType: "adventure",
@@ -81,12 +75,10 @@ const PROGRAMS: ProgramOption[] = [
         short: "Brave Explorer",
         icon: "🏕️",
         isAdv: true,
-        advNum: 2,
         classes: [
             { name: "Afternoon Session", time: "3:00 PM – 4:15 PM" },
         ],
         schedule: "Monday – Friday",
-        startDate: "Monday, October 26, 2026",
         badgeColor: "#4f46e5",
         themeBg: "#eef2ff",
         disclaimerType: "adventure",
@@ -97,12 +89,10 @@ const PROGRAMS: ProgramOption[] = [
         short: "Saturday Playdate",
         icon: "🛝",
         isAdv: true,
-        advNum: 2,
         classes: [
             { name: "Morning Session", time: "10:30 AM – 11:45 AM" },
         ],
         schedule: "Saturdays",
-        startDate: "Saturday, October 31, 2026",
         badgeColor: "#0ea5e9",
         themeBg: "#f0f9ff",
         disclaimerType: "playdate",
@@ -118,8 +108,8 @@ const PROGRAMS: ProgramOption[] = [
             { name: "Baby Ballet (Afternoon)", time: "12:30 PM – 1:30 PM" },
             { name: "Basic Ballet", time: "1:45 PM – 2:45 PM" },
         ],
-        schedule: "Every Saturday, starts Oct 31",
-        startDate: "Saturday, October 31, 2026",
+        schedule: "Every Saturday",
+        startDate: "Schedule shared upon enrollment",
         badgeColor: "#be185d",
         themeBg: "#fdf2f8",
         disclaimerType: "ballet",
@@ -141,7 +131,43 @@ const PROGRAMS: ProgramOption[] = [
     },
 ];
 
-function RegistrationAllProgramsPreview() {
+type RenewalProgramSetting = {
+    programKey: string;
+    currentAdventure?: number;
+    adventureStartDate?: string | null;
+    nextAdventureStart?: string | null;
+    cycleHistory?: { adventureNumber: number; startDate: string }[];
+};
+
+const PROGRAM_SETTING_KEYS: Record<string, string> = {
+    "curious-explorer": "Discovery Club: Curious Explorer",
+    "creative-explorer": "Discovery Club: Creative Explorer",
+    "everyday-curious": "Discovery Club: Everyday Explorer",
+    "brave-explorer": "Trailblazer: Brave Explorer",
+    "saturday-playdate": "Saturday Playdate",
+};
+
+function formatCycleStartDate(value?: string | null) {
+    if (!value) return "To be announced";
+    const datePart = value.slice(0, 10);
+    const date = new Date(`${datePart}T12:00:00+08:00`);
+    if (Number.isNaN(date.getTime())) return "To be announced";
+    return new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+    }).format(date);
+}
+
+function RegistrationAllProgramsPreview({
+    targetAdventure,
+    startDates,
+}: {
+    targetAdventure: number | null;
+    startDates: Record<string, string>;
+}) {
     const [selectedProgId, setSelectedProgId] = useState("curious-explorer");
     const [selectedClassIdx, setSelectedClassIdx] = useState(0);
     const [childName, setChildName] = useState("Noah");
@@ -150,7 +176,13 @@ function RegistrationAllProgramsPreview() {
     const prog = PROGRAMS.find((p) => p.id === selectedProgId) || PROGRAMS[0];
     const selectedClass = prog.classes[selectedClassIdx] || prog.classes[0];
 
-    const advLabel = prog.isAdv ? `Adventure ${prog.advNum ?? 2}` : prog.name;
+    const advLabel = prog.isAdv
+        ? targetAdventure ? `Adventure ${targetAdventure}` : "Upcoming Adventure"
+        : prog.name;
+    const startDate = prog.isAdv ? startDates[prog.id] || "To be announced" : prog.startDate || "To be announced";
+    const previousCycleLabel = targetAdventure && targetAdventure > 1
+        ? `Adventure ${targetAdventure - 1}`
+        : "previous cycle";
 
     const emailSubject = prog.isAdv
         ? `Payment Reminder & Slot Confirmation: ${prog.name} (${advLabel}) for ${childName} 🌈`
@@ -313,7 +345,7 @@ function RegistrationAllProgramsPreview() {
                                 )}
                                 <tr>
                                     <td style={{ padding: "4px 0", color: "#64748b" }}><strong>{prog.isAdv ? "Adventure Starts:" : "Program Starts:"}</strong></td>
-                                    <td style={{ padding: "4px 0", fontWeight: 800, color: "#d97706" }}>🚀 {prog.startDate}</td>
+                                    <td style={{ padding: "4px 0", fontWeight: 800, color: "#d97706" }}>🚀 {startDate}</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -336,7 +368,7 @@ function RegistrationAllProgramsPreview() {
                     {prog.disclaimerType === "adventure" && (
                         <div style={{ backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 16, margin: "20px 0", fontSize: 13, color: "#92400e" }}>
                             <p style={{ margin: "0 0 6px", fontWeight: "bold" }}>⚠️ IMPORTANT NOTE &amp; DISCLAIMER:</p>
-                            <p style={{ margin: "0 0 8px" }}>Please ensure to settle your <strong>Adventure 1 Balance</strong> before you can proceed to the registration.</p>
+                            <p style={{ margin: "0 0 8px" }}>Please ensure to settle any outstanding <strong>{previousCycleLabel} balance</strong> before proceeding with registration.</p>
                             <p style={{ margin: 0, fontStyle: "italic" }}>
                                 &quot;In the event that a family has unsettled balance, your downpayment for {advLabel} will be credited as your balance payment for the previous cycle.&quot;
                             </p>
@@ -345,27 +377,8 @@ function RegistrationAllProgramsPreview() {
 
                     {prog.disclaimerType === "ballet" && (
                         <div style={{ backgroundColor: "#fdf2f8", border: "1.5px solid #fbcfe8", borderRadius: 12, padding: 16, margin: "20px 0", fontSize: 13, color: "#831843" }}>
-                            <p style={{ margin: "0 0 6px", fontWeight: "bold", fontSize: 14 }}>🩰 2026 BALLET RECITAL ON NOVEMBER 28</p>
-                            <p style={{ margin: "0 0 8px", fontWeight: 600 }}>Recital kit is optional, but required if joining the recital.</p>
-                            <div style={{ backgroundColor: "white", border: "1px solid #fbcfe8", borderRadius: 10, padding: 12, margin: "10px 0" }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                                    <span style={{ fontWeight: "bold", color: "#be185d", fontSize: 13.5 }}>Recital Kit</span>
-                                    <span style={{ fontWeight: 900, color: "#be185d", fontSize: 15 }}>₱1,500</span>
-                                </div>
-                                <p style={{ margin: "0 0 6px", fontSize: 12, color: "#475569" }}>
-                                    Recital kit preorder starts on October 3. Inclusive of 2 guest passes, 1 mini bouquet, and 1 set of costume.
-                                </p>
-                                <div style={{ display: "flex", gap: 12, fontSize: 12, fontWeight: 700, color: "#1e293b", flexWrap: "wrap" }}>
-                                    <span>🎫 2 Guest Passes</span>
-                                    <span>💐 1 Mini Bouquet</span>
-                                    <span>👗 1 Set of Costume</span>
-                                </div>
-                            </div>
-                            <ul style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 12.5, color: "#475569" }}>
-                                <li>5 sessions total (₱2,750): 60% downpayment (₱1,650) to confirm a slot, 40% balance (₱1,100).</li>
-                                <li><strong>12 completed sessions</strong> are required to join the recital.</li>
-                                <li>The next recital will be in <strong>Q1 of 2027</strong>.</li>
-                            </ul>
+                            <p style={{ margin: "0 0 6px", fontWeight: "bold", fontSize: 14 }}>🩰 BALLET RECITAL INFORMATION</p>
+                            <p style={{ margin: 0, fontWeight: 600 }}>Current recital dates, kit options, and participation requirements will be shared in the latest recital announcement.</p>
                         </div>
                     )}
 
@@ -397,7 +410,9 @@ function RegistrationAllProgramsPreview() {
     );
 }
 
-function PaymentReminderPreview() {
+function PaymentReminderPreview({ targetAdventure }: { targetAdventure: number | null }) {
+    const targetLabel = targetAdventure ? `Adventure ${targetAdventure}` : "the upcoming adventure";
+    const previousCycleLabel = targetAdventure && targetAdventure > 1 ? `Adventure ${targetAdventure - 1}` : "previous cycle";
     return (
         <div style={{ fontFamily: "Arial, sans-serif", maxWidth: 600, margin: "0 auto", color: "#1e293b", lineHeight: 1.6, border: "1px solid #e2e8f0", borderRadius: 16, overflow: "hidden", backgroundColor: "white" }}>
             <div style={{ backgroundColor: "#002f76", padding: 24, textAlign: "center", color: "white" }}>
@@ -418,9 +433,9 @@ function PaymentReminderPreview() {
 
                 <div style={{ backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 16, margin: "20px 0", fontSize: 13, color: "#92400e" }}>
                     <p style={{ margin: "0 0 6px", fontWeight: "bold" }}>⚠️ IMPORTANT NOTE &amp; DISCLAIMER:</p>
-                    <p style={{ margin: "0 0 8px" }}>Please ensure to settle your <strong>2026 Adventure 1 Balance</strong> before you can proceed to the registration.</p>
+                            <p style={{ margin: "0 0 8px" }}>Please settle any outstanding <strong>{previousCycleLabel} balance</strong> before proceeding with registration.</p>
                     <p style={{ margin: 0, fontStyle: "italic" }}>
-                        &quot;In the event that a family has unsettled balance, your downpayment for the 2026 Adventure 2 will be credited as your balance payment for the 2026 Adventure 1.&quot;
+                        &quot;If a family has an unsettled balance, the downpayment for {targetLabel} will be credited toward the {previousCycleLabel} balance first.&quot;
                     </p>
                 </div>
 
@@ -435,16 +450,18 @@ function PaymentReminderPreview() {
     );
 }
 
-function SlotReleasedPreview() {
+function SlotReleasedPreview({ targetAdventure }: { targetAdventure: number | null }) {
+    const targetLabel = targetAdventure ? `Adventure ${targetAdventure}` : "the upcoming adventure";
+    const previousCycleLabel = targetAdventure && targetAdventure > 1 ? `Adventure ${targetAdventure - 1}` : "previous cycle";
     return (
         <div style={{ fontFamily: "Arial, sans-serif", maxWidth: 600, margin: "0 auto", color: "#1e293b", lineHeight: 1.6, border: "1px solid #e2e8f0", borderRadius: 16, overflow: "hidden", backgroundColor: "white" }}>
             <div style={{ backgroundColor: "#002f76", padding: 24, textAlign: "center", color: "white" }}>
                 <h1 style={{ margin: 0, fontSize: 20, fontWeight: "bold" }}>Merry Explorers Playgroup Learning Center</h1>
-                <p style={{ margin: "4px 0 0", fontSize: 13, color: "#ffb800", fontWeight: "bold" }}>Adventure 2 Reservation Update</p>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "#ffb800", fontWeight: "bold" }}>{targetLabel} Reservation Update</p>
             </div>
             <div style={{ padding: 28 }}>
                 <p>Dear <strong>Parent / Guardian</strong>,</p>
-                <p>We are reaching out to inform you regarding your temporary reservation for <strong>Child Name</strong> for the upcoming <strong>2026 Adventure 2</strong> program.</p>
+                <p>We are reaching out regarding your temporary reservation for <strong>Child Name</strong> for {targetLabel}.</p>
 
                 <div style={{ backgroundColor: "#fef2f2", border: "1.5px solid #fecaca", borderRadius: 14, padding: 20, textAlign: "center", margin: "24px 0" }}>
                     <p style={{ margin: 0, fontSize: 16, color: "#991b1b", fontWeight: 800 }}>Notice of Released Slot</p>
@@ -454,7 +471,7 @@ function SlotReleasedPreview() {
                 </div>
 
                 <div style={{ backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 14, padding: 18, margin: "20px 0", fontSize: 13 }}>
-                    <p style={{ margin: "0 0 8px", fontWeight: "bold", color: "#002f76" }}>Would you still like Child Name to join us for Adventure 2?</p>
+                    <p style={{ margin: "0 0 8px", fontWeight: "bold", color: "#002f76" }}>Would you still like Child Name to join us for {targetLabel}?</p>
                     <p style={{ margin: "0 0 16px", color: "#475569" }}>
                         Families who miss the payment deadline and still wish to secure a slot must submit a <strong>new registration form</strong> through our standard registration portal, subject to remaining program availability.
                     </p>
@@ -466,9 +483,9 @@ function SlotReleasedPreview() {
                 </div>
 
                 <div style={{ backgroundColor: "#fffbeb", border: "1px solid #fde68a", borderRadius: 12, padding: 14, margin: "20px 0", fontSize: 13, color: "#92400e" }}>
-                    <p style={{ margin: "0 0 4px", fontWeight: "bold" }}>⚠️ Reminder for Adventure 1 Balances:</p>
+                    <p style={{ margin: "0 0 4px", fontWeight: "bold" }}>⚠️ Reminder for {previousCycleLabel} balances:</p>
                     <p style={{ margin: 0 }}>
-                        If you have an unsettled Adventure 1 account balance, please remember that any new downpayments will be credited toward outstanding balances first.
+                        If you have an unsettled {previousCycleLabel} balance, any new downpayment will be applied to outstanding balances first.
                     </p>
                 </div>
 
@@ -485,6 +502,81 @@ function SlotReleasedPreview() {
 
 export default function EmailPreviewPage() {
     const [activeTab, setActiveTab] = useState("registration_preview");
+    const [targetAdventure, setTargetAdventure] = useState<number | null>(null);
+    const [startDates, setStartDates] = useState<Record<string, string>>({});
+    const [cycleLoading, setCycleLoading] = useState(true);
+    const [cycleName, setCycleName] = useState("");
+
+    useEffect(() => {
+        let isMounted = true;
+
+        async function loadCyclePreview() {
+            try {
+                await auth.authStateReady();
+                const currentUser = auth.currentUser;
+                if (!currentUser) throw new Error("Sign in to load the active renewal cycle.");
+
+                const headers = new Headers();
+                headers.set("Authorization", `Bearer ${await currentUser.getIdToken()}`);
+                const [periodResponse, settingsResponse] = await Promise.all([
+                    fetch("/api/renewals/periods", { headers, cache: "no-store" }),
+                    fetch("/api/renewal-settings", { cache: "no-store" }),
+                ]);
+                if (!periodResponse.ok) throw new Error("Could not load renewal periods.");
+
+                const [periodPayload, settingsPayload] = await Promise.all([
+                    periodResponse.json(),
+                    settingsResponse.ok ? settingsResponse.json() : Promise.resolve({}),
+                ]);
+                const periods = Array.isArray(periodPayload.data) ? periodPayload.data : [];
+                const activePeriod = periods.find((period: any) => period.isActive) || periods[0];
+                const periodName = activePeriod?.name || "";
+                const namedTarget = Number((String(activePeriod?.targetProgram || "").match(/adventure\s*(\d+)/i) || [])[1]);
+                const settings = Array.isArray(settingsPayload.programs)
+                    ? settingsPayload.programs as RenewalProgramSetting[]
+                    : [];
+                const master = settings.find((program) => program.programKey === "Discovery Club: Curious Explorer");
+                const currentAdventure = Number(master?.currentAdventure);
+                const configuredTarget = Number(activePeriod?.targetAdventure) || namedTarget;
+                const resolvedTarget = configuredTarget > 0
+                    ? configuredTarget
+                    : Number.isInteger(currentAdventure) && currentAdventure > 0
+                        ? master?.nextAdventureStart ? currentAdventure + 1 : currentAdventure
+                        : null;
+
+                const resolvedStartDates: Record<string, string> = {};
+                if (resolvedTarget) {
+                    for (const [programId, programKey] of Object.entries(PROGRAM_SETTING_KEYS)) {
+                        const program = settings.find((entry) => entry.programKey === programKey);
+                        const historicalStart = program?.cycleHistory?.find(
+                            (entry) => Number(entry.adventureNumber) === resolvedTarget
+                        )?.startDate;
+                        const configuredStart = Number(program?.currentAdventure) === resolvedTarget
+                            ? program?.adventureStartDate
+                            : Number(program?.currentAdventure) + 1 === resolvedTarget
+                                ? program?.nextAdventureStart
+                                : null;
+                        const start = historicalStart || configuredStart;
+                        if (start) resolvedStartDates[programId] = formatCycleStartDate(start);
+                    }
+                }
+
+                if (isMounted) {
+                    setTargetAdventure(resolvedTarget);
+                    setStartDates(resolvedStartDates);
+                    setCycleName(periodName);
+                }
+            } catch (error) {
+                console.error("[RenewalEmailPreview] load cycle error:", error);
+                if (isMounted) setCycleName("Cycle settings unavailable");
+            } finally {
+                if (isMounted) setCycleLoading(false);
+            }
+        }
+
+        void loadCyclePreview();
+        return () => { isMounted = false; };
+    }, []);
 
     return (
         <div style={{ minHeight: "100vh", backgroundColor: "#f1f5f9", fontFamily: "Arial, sans-serif" }}>
@@ -516,10 +608,15 @@ export default function EmailPreviewPage() {
                 ))}
             </div>
 
+            <div style={{ maxWidth: 740, margin: "20px auto 0", padding: "10px 14px", borderRadius: 10, background: "white", border: "1px solid #dbeafe", color: "#334155", fontSize: 12 }}>
+                <strong style={{ color: "#002f76" }}>Preview cycle:</strong>{" "}
+                {cycleLoading ? "Loading active renewal cycle…" : cycleName || (targetAdventure ? `Adventure ${targetAdventure}` : "Cycle not configured; generic labels shown")}
+            </div>
+
             <div style={{ padding: "32px", maxWidth: 740, margin: "0 auto" }}>
-                {activeTab === "registration_preview" && <RegistrationAllProgramsPreview />}
-                {activeTab === "payment_reminder" && <PaymentReminderPreview />}
-                {activeTab === "slot_released" && <SlotReleasedPreview />}
+                {activeTab === "registration_preview" && <RegistrationAllProgramsPreview targetAdventure={targetAdventure} startDates={startDates} />}
+                {activeTab === "payment_reminder" && <PaymentReminderPreview targetAdventure={targetAdventure} />}
+                {activeTab === "slot_released" && <SlotReleasedPreview targetAdventure={targetAdventure} />}
             </div>
         </div>
     );

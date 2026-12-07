@@ -100,19 +100,27 @@ export default function RenewalsPage() {
   const [activeTab, setActiveTab] = useState<"renewals" | "families">("renewals");
   const [loading, setLoading] = useState(true);
   const [periods, setPeriods] = useState<any[]>([]);
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("adventure-1-renewal");
+  const [selectedPeriod, setSelectedPeriod] = useState<string>("");
   const periodSelectionInitialized = useRef(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
 
   const currentPeriodConfig = useMemo(() => {
-    const found = periods.find((p: any) => p.slug === selectedPeriod);
+    const found = periods.find((p: any) => p.slug === selectedPeriod)
+      || periods.find((p: any) => p.isActive)
+      || periods[0];
     const legacyMatch = selectedPeriod.match(/^adventure-(\d+)-renewal$/i);
     const targetAdv =
       Number(found?.targetAdventure) ||
       Number((String(found?.targetProgram || "").match(/adventure\s*(\d+)/i) || [])[1]) ||
-      (legacyMatch ? Number(legacyMatch[1]) + 1 : 2);
-    const prevAdv = targetAdv > 1 ? targetAdv - 1 : 1;
-    return { targetAdv, prevAdv, name: found?.name || `Adventure ${targetAdv} Renewal` };
+      (legacyMatch ? Number(legacyMatch[1]) + 1 : null);
+    const prevAdv = targetAdv && targetAdv > 1 ? targetAdv - 1 : null;
+    return {
+      targetAdv,
+      prevAdv,
+      targetLabel: targetAdv ? `Adventure ${targetAdv}` : "upcoming adventure",
+      previousLabel: prevAdv ? `Adventure ${prevAdv}` : "previous adventure",
+      name: found?.name || (targetAdv ? `Adventure ${targetAdv} Renewal` : "No active renewal period"),
+    };
   }, [periods, selectedPeriod]);
 
   // Renewals tab state
@@ -179,14 +187,16 @@ export default function RenewalsPage() {
   const {
     mutate: mutateRenewals,
   } = useSWR(
-    selectedPeriod ? [`/api/renewals`, selectedPeriod] : null,
+    selectedPeriod ? [`/api/renewals`, selectedPeriod] : "/api/renewals/periods",
     async () => {
-      const [pRes, rRes, fRes] = await Promise.all([
-        adminFetch("/api/renewals/periods"),
+      const pRes = await adminFetch("/api/renewals/periods");
+      const pData = await pRes.json();
+      if (!selectedPeriod) return { pData, rData: null, fData: null };
+      const [rRes, fRes] = await Promise.all([
         adminFetch(`/api/renewals?period=${selectedPeriod}`),
         adminFetch(`/api/renewals/families?period=${selectedPeriod}`),
       ]);
-      const [pData, rData, fData] = await Promise.all([pRes.json(), rRes.json(), fRes.json()]);
+      const [rData, fData] = await Promise.all([rRes.json(), fRes.json()]);
       return { pData, rData, fData };
     },
     {
@@ -201,13 +211,21 @@ export default function RenewalsPage() {
             periodSelectionInitialized.current = true;
             const currentIsAvailable = availablePeriods.some((period: any) => period.slug === selectedPeriod);
             const activePeriod = availablePeriods.find((period: any) => period.isActive);
-            setSelectedPeriod(activePeriod?.slug || (currentIsAvailable ? selectedPeriod : availablePeriods[0]?.slug || "adventure-1-renewal"));
+            const nextPeriod = activePeriod?.slug || (currentIsAvailable ? selectedPeriod : availablePeriods[0]?.slug || "");
+            setSelectedPeriod(nextPeriod);
+            if (!selectedPeriod) {
+              setLoading(Boolean(nextPeriod));
+              return;
+            }
           }
+        } else if (!selectedPeriod) {
+          setLoading(false);
+          return;
         }
         if (rData?.success) {
           setRenewalRecords(rData.data.records);
           setStats(rData.data.stats);
-        } else {
+        } else if (selectedPeriod) {
           console.error("Renewals API error:", rData?.error);
         }
         if (fData?.success) setFamilies(fData.data);
@@ -596,8 +614,8 @@ export default function RenewalsPage() {
   const handleDownloadTemplate = () => {
     const headers = [
       ["Parent Name", "Parent Email", "Phone Number", "Child Name", "Previous Program", "Renewing To", "Notes"],
-      ["Maria Santos", "maria.santos@gmail.com", "09171234567", "Leo Santos", "Adventure 1", "Adventure 2", "Preferred afternoon class"],
-      ["Juan Dela Cruz", "juan.delacruz@yahoo.com", "09189876543", "Sofia Dela Cruz", "Adventure 1", "Adventure 2", "Returning explorer"],
+      ["Maria Santos", "maria.santos@gmail.com", "09171234567", "Leo Santos", currentPeriodConfig.previousLabel, currentPeriodConfig.targetLabel, "Preferred afternoon class"],
+      ["Juan Dela Cruz", "juan.delacruz@yahoo.com", "09189876543", "Sofia Dela Cruz", currentPeriodConfig.previousLabel, currentPeriodConfig.targetLabel, "Returning explorer"],
     ];
     const ws = XLSX.utils.aoa_to_sheet(headers);
     const wb = XLSX.utils.book_new();
@@ -627,8 +645,8 @@ export default function RenewalsPage() {
           parentEmail: str(row["Parent Email"] || row["parentEmail"] || row["Email"]),
           phone: str(row["Phone Number"] || row["Phone"] || row["phone"]),
           childName: str(row["Child Name"] || row["childName"] || row["Explorer"]),
-          previousProgram: str(row["Previous Program"] || row["previousProgram"]) || "Adventure 1",
-          renewingTo: str(row["Renewing To"] || row["renewingTo"]) || "Adventure 2",
+          previousProgram: str(row["Previous Program"] || row["previousProgram"]) || (currentPeriodConfig.prevAdv ? `Adventure ${currentPeriodConfig.prevAdv}` : ""),
+          renewingTo: str(row["Renewing To"] || row["renewingTo"]) || (currentPeriodConfig.targetAdv ? `Adventure ${currentPeriodConfig.targetAdv}` : ""),
           notes: str(row["Notes"] || row["notes"]),
         }));
 
@@ -916,11 +934,11 @@ export default function RenewalsPage() {
                 aria-describedby="renewal-cycle-help"
                 className="max-w-[220px] bg-transparent text-[13px] font-bold text-[#002f76] focus:outline-none cursor-pointer"
               >
-                {(periods.length ? periods : [{ slug: "adventure-1-renewal", name: "Adventure 1 Renewal" }]).map((p) => (
+                {periods.length ? periods.map((p) => (
                   <option key={p.slug} value={p.slug}>
                     {p.name}{p.isActive ? " · Current" : ""}
                   </option>
-                ))}
+                )) : <option value="">{loading ? "Loading renewal periods…" : "No renewal periods available"}</option>}
               </select>
               <span id="renewal-cycle-help" className="text-[10px] text-slate-500">
                 Filters submitted registrations by target adventure.
@@ -1453,7 +1471,7 @@ export default function RenewalsPage() {
                     <th className="py-3.5 px-4">Contact Details</th>
                     <th className="py-3.5 px-4">Explorer (Child)</th>
                     <th className="py-3.5 px-4">Adventure History</th>
-                    <th className="py-3.5 px-4">Renewing To (Adv {currentPeriodConfig.targetAdv})</th>
+                    <th className="py-3.5 px-4">Renewing To (Adv {currentPeriodConfig.targetAdv ?? "—"})</th>
                     <th className="py-3.5 px-4">Renewal Status</th>
                     <th className="py-3.5 px-4">Email Logs</th>
                     <th className="py-3.5 px-4">Notes</th>
@@ -1510,11 +1528,11 @@ export default function RenewalsPage() {
                               ))
                             ) : f.previousProgram ? (
                               <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-1 text-[11.5px] font-medium text-[#002f76] whitespace-nowrap shadow-xs">
-                                <strong className="font-extrabold text-[#0033a0]">Adventure {currentPeriodConfig.prevAdv}:</strong> {f.previousProgram}
+                                <strong className="font-extrabold text-[#0033a0]">{currentPeriodConfig.prevAdv ? `Adventure ${currentPeriodConfig.prevAdv}` : "Previous cycle"}:</strong> {f.previousProgram}
                               </span>
                             ) : (
                               <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] text-slate-500 font-medium whitespace-nowrap">
-                                Adventure {currentPeriodConfig.prevAdv}
+                                {currentPeriodConfig.prevAdv ? `Adventure ${currentPeriodConfig.prevAdv}` : "Previous cycle"}
                               </span>
                             )}
                           </div>
@@ -1525,7 +1543,7 @@ export default function RenewalsPage() {
                             const cleanTarget = rawTarget.replace(/^Adventure\s*\d+\s*:\s*/i, "").trim();
                             return (
                               <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 border border-amber-200/80 px-2.5 py-1 text-[11.5px] font-bold text-amber-900 whitespace-nowrap shadow-xs">
-                                <strong className="font-extrabold text-amber-950">Adventure {currentPeriodConfig.targetAdv}:</strong> {cleanTarget}
+                                <strong className="font-extrabold text-amber-950">{currentPeriodConfig.targetAdv ? `Adventure ${currentPeriodConfig.targetAdv}` : "Upcoming cycle"}:</strong> {cleanTarget}
                               </span>
                             );
                           })()}
@@ -1714,7 +1732,7 @@ export default function RenewalsPage() {
 
                 <div>
                   <label className="block text-[12px] font-bold text-slate-600 mb-1">
-                    Previous Program (Adv {currentPeriodConfig.prevAdv}) *
+                    Previous Program (Adv {currentPeriodConfig.prevAdv ?? "—"}) *
                   </label>
                   <select
                     value={formPreviousProgram}
@@ -1733,7 +1751,7 @@ export default function RenewalsPage() {
 
                 <div>
                   <label className="block text-[12px] font-bold text-slate-600 mb-1">
-                    Renewing To (Adv {currentPeriodConfig.targetAdv}) *
+                    Renewing To (Adv {currentPeriodConfig.targetAdv ?? "—"}) *
                   </label>
                   <select
                     value={formRenewingTo}
@@ -1982,7 +2000,7 @@ export default function RenewalsPage() {
                           )}
                           <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-500 font-semibold">Adventure Cycle:</span>
-                            <span className="font-bold text-emerald-700">Adventure {currentPeriodConfig.targetAdv}</span>
+                            <span className="font-bold text-emerald-700">{currentPeriodConfig.targetLabel}</span>
                           </div>
                           <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-500 font-semibold">Total Rate:</span>
@@ -2004,9 +2022,9 @@ export default function RenewalsPage() {
                         </div>
                         <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-900 text-[11.5px]">
                           <p className="font-bold">⚠️ NOTE &amp; DISCLAIMER:</p>
-                          <p className="mt-0.5">Please ensure to settle your 2026 Adventure {currentPeriodConfig.prevAdv} Balance before you can proceed to the registration.</p>
+                          <p className="mt-0.5">Please ensure to settle your {currentPeriodConfig.previousLabel} balance before you proceed with registration.</p>
                           <p className="italic mt-1">
-                            &quot;In the event that a family has unsettled balance, your downpayment for the 2026 Adventure {currentPeriodConfig.targetAdv} will be credited as your balance payment for the 2026 Adventure {currentPeriodConfig.prevAdv}.&quot;
+                            &quot;If a family has an unsettled balance, the downpayment for {currentPeriodConfig.targetLabel} will be credited toward the {currentPeriodConfig.previousLabel} balance first.&quot;
                           </p>
                         </div>
                       </div>
