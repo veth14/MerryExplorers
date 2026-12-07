@@ -8,6 +8,7 @@ import { getHolidaySkipSet } from "@/lib/get-holiday-skip-set";
 import { PROGRAM_SLOTS } from "@/data/landing";
 import { pioneerEmailQuery } from "@/lib/pioneer-families";
 import { isReturningFamilyRecord } from "@/lib/returning-family";
+import { syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
 import nodemailer from "nodemailer";
 
 export const dynamic = "force-dynamic";
@@ -402,35 +403,37 @@ export async function POST(
         });
       }
 
-      const transporter = nodemailer.createTransport({
-        service: "gmail",
-        auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-      });
-
-      await transporter.sendMail({
-        from: `"Merry Explorers" <${process.env.EMAIL_USER}>`,
-        to: recipientEmail,
-        subject: emailSubject,
-        html: emailHtml,
-      });
-      emailSent = true;
-
-      await db.collection("student_registrations").updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { confirmationEmailSent: true } }
-      );
-
-      if (actorUid && resendConfirmation) {
-        await db.collection("audit_log").insertOne({
-          actorUid,
-          actorName: actorName || "Unknown",
-          actorRole: actorRole || "admin",
-          action: "RESEND_CONFIRMATION_EMAIL",
-          category: "registration",
-          targetId: id,
-          details: `Resent registration confirmation email for ${childFirstName} ${childLastName} (Adventure ${adventureNumber}) to ${recipientEmail}`,
-          createdAt: new Date(),
+      if (recipientEmail) {
+        const transporter = nodemailer.createTransport({
+          service: "gmail",
+          auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
         });
+
+        await transporter.sendMail({
+          from: `"Merry Explorers" <${process.env.EMAIL_USER}>`,
+          to: recipientEmail,
+          subject: emailSubject,
+          html: emailHtml,
+        });
+        emailSent = true;
+
+        await db.collection("student_registrations").updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { confirmationEmailSent: true } }
+        );
+
+        if (actorUid && resendConfirmation) {
+          await db.collection("audit_log").insertOne({
+            actorUid,
+            actorName: actorName || "Unknown",
+            actorRole: actorRole || "admin",
+            action: "RESEND_CONFIRMATION_EMAIL",
+            category: "registration",
+            targetId: id,
+            details: `Resent registration confirmation email for ${childFirstName} ${childLastName} (Adventure ${adventureNumber}) to ${recipientEmail}`,
+            createdAt: new Date(),
+          });
+        }
       }
     } catch (emailErr: any) {
       console.warn("[approve] Failed to send confirmation email:", emailErr);
@@ -438,6 +441,12 @@ export async function POST(
         return NextResponse.json({ error: emailErr?.message || "Failed to generate preview" }, { status: 500 });
       }
     }
+
+      if (adventureNumber === 3 && !previewConfirmation) {
+        await syncAdventure3ComplimentaryPasses(db, actorName || "Admin").catch((syncErr) =>
+          console.warn("[approve] Failed to sync Adv 3 complimentary Christmas passes:", syncErr)
+        );
+      }
 
       return NextResponse.json({ success: true, emailSent });
   } catch (error: any) {

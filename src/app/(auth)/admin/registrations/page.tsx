@@ -9,6 +9,7 @@ import { TablePagination } from "@/components/ui/table-pagination";
 import { useAuth } from "@/lib/auth-context";
 import { PROGRAM_SLOTS, UNIFORM_KIT } from "@/data/landing";
 import { QuickEncodeModal } from "@/components/admin/QuickEncodeModal";
+import { ManualRegistrationModal } from "@/components/admin/ManualRegistrationModal";
 import { UploadReceiptModal } from "@/components/admin/UploadReceiptModal";
 
 type Status = "pending" | "approved" | "active" | "rejected" | "early-bird" | "expired" | "reserved" | "voided";
@@ -1654,6 +1655,7 @@ export default function AdminRegistrationsPage() {
   const [toast, setToast] = useState("");
   const [deleteConfirmLeadId, setDeleteConfirmLeadId] = useState<string | null>(null);
   const [showQuickEncodeModal, setShowQuickEncodeModal] = useState(false);
+  const [showManualRegistrationModal, setShowManualRegistrationModal] = useState(false);
   const [tableActionVoidReg, setTableActionVoidReg] = useState<Registration | null>(null);
   const [tableActionDeleteReg, setTableActionDeleteReg] = useState<Registration | null>(null);
   const [tableVoidReason, setTableVoidReason] = useState("Duplicate registration");
@@ -2455,6 +2457,14 @@ export default function AdminRegistrationsPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
+                    onClick={() => setShowManualRegistrationModal(true)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#0033A0] hover:bg-[#002776] px-4 py-2.5 text-[12px] font-extrabold text-white shadow-sm transition-colors"
+                  >
+                    <span aria-hidden="true">✍️</span>
+                    Manual Registration
+                  </button>
+                  <button
+                    type="button"
                     disabled={isProcessing}
                     onClick={handleGenerateAdventureSummary}
                     className="inline-flex items-center gap-2 rounded-xl bg-[#0033A0] px-4 py-2.5 text-[12px] font-extrabold text-white shadow-sm transition-colors hover:bg-[#002776] disabled:cursor-wait disabled:opacity-60"
@@ -2934,6 +2944,17 @@ export default function AdminRegistrationsPage() {
             fetchRegistrations();
           }}
           currentAdventure={adventureFilter !== "all" && adventureFilter !== "unassigned" ? Number(adventureFilter) : null}
+        />
+      )}
+
+      {showManualRegistrationModal && (
+        <ManualRegistrationModal
+          isOpen={showManualRegistrationModal}
+          onClose={() => setShowManualRegistrationModal(false)}
+          onSuccess={(message) => {
+            setToast(message);
+            fetchRegistrations();
+          }}
         />
       )}
 

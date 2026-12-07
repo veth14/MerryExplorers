@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb"; // NEW
 import { connectToDatabase } from "@/lib/mongodb";
-import { requireInternalAuth } from "@/lib/auth-guard";
+import { requireAdmin, requireInternalAuth } from "@/lib/auth-guard";
 import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { BALLET, PROGRAM_SLOTS } from "@/data/landing";
 import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
@@ -152,7 +152,7 @@ export async function GET(request: Request) {
   }
 }
 
-// POST /api/registrations — Public, submit new registration
+// POST /api/registrations — Public registration, plus authenticated admin encoding
 export async function POST(request: Request) {
   try {
     const data = await request.json();
@@ -189,8 +189,32 @@ export async function POST(request: Request) {
     // Validate required fields
     // Admin-encoded registrations (encodedBy === "admin") skip the signature requirement
     const isAdminEncoded = encodedBy === "admin";
-    if (!program || !classTime || !parentInfo?.email || !parentInfo?.name || !childInfo?.firstName || (!isAdminEncoded && program !== "brave-explorer" && !signatureBase64)) {
+    const isManualAdminEntry = isAdminEncoded && data.manualAdminEntry === true;
+    if (isAdminEncoded) {
+      const auth = await requireAdmin(request);
+      if ("response" in auth) return auth.response;
+    }
+    if (!program || !classTime || (!parentInfo?.email && !isManualAdminEntry) || !parentInfo?.name || !childInfo?.firstName || (!isAdminEncoded && program !== "brave-explorer" && !signatureBase64)) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    }
+    if (isManualAdminEntry && data.manualFormsReceived !== true) {
+      return NextResponse.json({ error: "Confirm that the signed registration and consent forms have been received." }, { status: 400 });
+    }
+    if (isManualAdminEntry && (!parentInfo?.phone || !childInfo?.lastName || !childInfo?.dateOfBirth || !childInfo?.gender || !emergencyContact?.name || !emergencyContact?.phone)) {
+      return NextResponse.json({ error: "Parent phone, child details, and emergency contact are required for a manual registration." }, { status: 400 });
+    }
+    if (isManualAdminEntry && parentInfo?.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(parentInfo.email).trim())) {
+      return NextResponse.json({ error: "Enter a valid email address or leave it blank." }, { status: 400 });
+    }
+    if (isManualAdminEntry) {
+      const manualAmount = Number(amountPaid) || 0;
+      const manualTotal = Number(amountDue) || 0;
+      if (!Number.isFinite(manualTotal) || manualTotal <= 0 || manualAmount < 0 || manualAmount > manualTotal) {
+        return NextResponse.json({ error: "The recorded payment must be between zero and the registration total." }, { status: 400 });
+      }
+      if (manualAmount > 0 && (!paymentMethod || !paymentDate || (paymentMethod !== "Cash" && !String(referenceNumber || "").trim()))) {
+        return NextResponse.json({ error: "Payment method and date are required, and electronic payments need a reference number." }, { status: 400 });
+      }
     }
 
     // Automatically format names into clean Title Case (prevents ALL CAPS or all-lowercase)
@@ -326,7 +350,7 @@ export async function POST(request: Request) {
     // when a second parent uses a different email address.
     const emailForDupe = (parentInfo?.email || "").toLowerCase().trim();
     const childFirstForDupe = (childInfo?.firstName || "").trim();
-    if (emailForDupe && childFirstForDupe) {
+    if (childFirstForDupe) {
       const childLastForDupe = (childInfo?.lastName || "").trim();
       const childDobForDupe = (childInfo?.dateOfBirth || "").trim();
       const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -336,8 +360,11 @@ export async function POST(request: Request) {
           "childInfo.lastName": { $regex: new RegExp(`^${escapeRegex(childLastForDupe)}$`, "i") },
           ...(childDobForDupe ? { "childInfo.dateOfBirth": childDobForDupe } : {}),
         }
-        : {
+        : emailForDupe ? {
           "parentInfo.email": { $regex: new RegExp(`^${escapeRegex(emailForDupe)}$`, "i") },
+          "childInfo.firstName": { $regex: new RegExp(`^${escapeRegex(childFirstForDupe)}$`, "i") },
+        } : {
+          "parentInfo.phone": parentInfo?.phone || "",
           "childInfo.firstName": { $regex: new RegExp(`^${escapeRegex(childFirstForDupe)}$`, "i") },
         };
       const cycleConditions: Record<string, unknown>[] = [
@@ -476,6 +503,8 @@ export async function POST(request: Request) {
       detectedPreviousAdventure: returningMatch.previousAdventureNumber || null,
       previousProgram: returningMatch.previousProgram || null,
       encodedBy: encodedBy || null,
+      manualAdminEntry: isManualAdminEntry,
+      manualFormsReceived: isManualAdminEntry ? true : false,
       familyId: encodedFamilyId || null,
     };
 
