@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const {
       familyId,
-      emailType, // "payment_reminder" | "slot_released" | "custom"
+      emailType, // "renewal_open" | "payment_reminder" | "slot_released" | "custom"
       customSubject,
       customMessage,
     } = body;
@@ -131,6 +131,7 @@ export async function POST(request: Request) {
     const storedPrograms: Array<{
       programKey: string;
       currentAdventure: number;
+      currentAdventureYear?: number;
       adventureStartDate?: string | null;
       nextAdventureStart: string | null;
     }> = renewalSettingsDoc?.programs || [];
@@ -162,6 +163,15 @@ export async function POST(request: Request) {
       advNumber = 2;
     }
     const adventureLabel = isAdvProg ? `Adventure ${advNumber}` : programDisplayName;
+    const nextStartYear = Number(matchedProgramEntry?.nextAdventureStart?.slice(0, 4));
+    const currentAdventureYear = Number(matchedProgramEntry?.currentAdventureYear)
+      || Number(matchedProgramEntry?.adventureStartDate?.slice(0, 4));
+    const renewalAdventureNumber = matchedProgramEntry?.nextAdventureStart
+      ? nextStartYear > currentAdventureYear
+        ? 1
+        : (matchedProgramEntry.currentAdventure ?? advNumber) + 1
+      : advNumber;
+    const renewalAdventureLabel = isAdvProg ? `Adventure ${renewalAdventureNumber}` : programDisplayName;
 
     const rawStartDate = matchedProgramEntry?.nextAdventureStart || matchedProgramEntry?.adventureStartDate;
     const formattedStartDate = rawStartDate
@@ -216,7 +226,35 @@ export async function POST(request: Request) {
     let subject = customSubject;
     let htmlContent = "";
 
-    if (emailType === "payment_reminder") {
+    if (emailType === "renewal_open") {
+      subject = subject || `Renewal is now open for ${renewalAdventureLabel}: ${childName} 🎉`;
+      htmlContent = `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; line-height: 1.6; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden;">
+          <div style="background-color: #002f76; padding: 24px; text-align: center; color: white;">
+            <h1 style="margin: 0; font-size: 20px; font-weight: bold;">Merry Explorers Playgroup Learning Center</h1>
+            <p style="margin: 4px 0 0; font-size: 13px; color: #ffb800; font-weight: bold;">Priority Renewal · ${renewalAdventureLabel}</p>
+          </div>
+          <div style="padding: 28px;">
+            <p>Dear <strong>${parentName}</strong>,</p>
+            <p>Good news! Priority renewal is now open for <strong>${childName}</strong>. You can now choose a program and session for <strong>${renewalAdventureLabel}</strong>.</p>
+            <div style="background-color: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 14px; padding: 18px 20px; margin: 20px 0;">
+              <p style="margin: 0 0 10px; font-size: 12px; font-weight: 800; color: #1e40af; text-transform: uppercase; letter-spacing: 0.5px;">Renewal Details</p>
+              <p style="margin: 4px 0;"><strong>Explorer:</strong> ${childName}</p>
+              <p style="margin: 4px 0;"><strong>Adventure:</strong> ${renewalAdventureLabel}</p>
+              <p style="margin: 4px 0;"><strong>Program:</strong> ${programDisplayName}</p>
+              ${formattedStartDate ? `<p style="margin: 4px 0;"><strong>Starts:</strong> ${formattedStartDate}</p>` : ""}
+            </div>
+            <div style="background-color: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 14px; padding: 20px; text-align: center; margin: 24px 0;">
+              <p style="margin: 0 0 8px; font-size: 14px; color: #1e40af; font-weight: bold;">Ready to choose your next adventure?</p>
+              <p style="margin: 0 0 16px; font-size: 13px; color: #475569;">Open your family renewal form to select a program and session.</p>
+              <a href="${registerUrl}" style="background-color: #0033a0; color: white; padding: 13px 28px; text-decoration: none; border-radius: 12px; font-weight: bold; display: inline-block;">Open Renewal Form →</a>
+            </div>
+            <p style="font-size: 13px; color: #64748b;">This renewal link is for your family. Please contact us if you need help completing the form.</p>
+            <p style="margin-top: 24px; font-size: 14px; color: #002f76; font-weight: bold;">Warm regards,<br />The Merry Explorers Team 💛</p>
+          </div>
+        </div>
+      `;
+    } else if (emailType === "payment_reminder") {
       const regId = studentReg?._id?.toString() || family.registrationId || "";
       const paymentUrl = regId ? `${baseUrl}/register/payment/${regId}` : `${baseUrl}/renew?ref=${family._id.toString()}`;
       subject = subject || `Payment Reminder & Slot Confirmation: ${programDisplayName} (${adventureLabel}) for ${childName} 🌈`;
@@ -419,7 +457,9 @@ export async function POST(request: Request) {
       { _id: new ObjectId(familyId) },
       {
         $set: {
-          lastEmailSent: emailType === "payment_reminder"
+          lastEmailSent: emailType === "renewal_open"
+              ? "Renewal Open Notice Sent"
+              : emailType === "payment_reminder"
               ? "Payment Reminder Sent"
               : emailType === "slot_released"
                 ? "Slot Released Notice Sent"

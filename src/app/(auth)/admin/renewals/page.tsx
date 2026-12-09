@@ -166,7 +166,7 @@ export default function RenewalsPage() {
 
   // Email Sending Modal state
   const [emailModalFamily, setEmailModalFamily] = useState<Family | null>(null);
-  const [emailType, setEmailType] = useState<"payment_reminder" | "slot_released" | "custom">("payment_reminder");
+  const [emailType, setEmailType] = useState<"renewal_open" | "payment_reminder" | "slot_released" | "custom">("payment_reminder");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailCustomMessage, setEmailCustomMessage] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -1908,7 +1908,20 @@ export default function RenewalsPage() {
               </div>
 
               {/* Email Type Selection */}
-              <div className="shrink-0 flex gap-2 p-1 mx-4 sm:mx-7 bg-slate-100 rounded-2xl">
+              <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-2 p-1 mx-4 sm:mx-7 bg-slate-100 rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmailType("renewal_open");
+                    setEmailSubject(`Renewal is now open for ${currentPeriodConfig.targetLabel}: ${emailModalFamily.childName} 🎉`);
+                  }}
+                  className={`py-2 text-[12px] font-bold rounded-xl transition-all ${emailType === "renewal_open"
+                    ? "bg-white text-[#0033A0] shadow-sm"
+                    : "text-slate-600 hover:text-[#002f76]"
+                    }`}
+                >
+                  🎉 Renewal Open
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1952,7 +1965,40 @@ export default function RenewalsPage() {
 
               {/* Email Content Preview */}
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-7 py-4 space-y-4">
-              {emailType === "payment_reminder" ? (
+              {emailType === "renewal_open" ? (
+                <div className="space-y-3 rounded-2xl bg-slate-50 border border-slate-200/80 p-4 text-[12.5px] text-slate-700">
+                  <div className="border-b border-slate-200 pb-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Subject</p>
+                    <p className="font-bold text-[#002f76] mt-0.5">
+                      Renewal is now open for {currentPeriodConfig.targetLabel}: {emailModalFamily.childName} 🎉
+                    </p>
+                  </div>
+                  <div className="space-y-2.5 text-slate-600 text-[12px] leading-relaxed">
+                    <p>Dear <strong>{emailModalFamily.parentName}</strong>,</p>
+                    <p>
+                      Good news! Priority renewal is now open for <strong>{emailModalFamily.childName}</strong>. You can choose a program and session for <strong>{currentPeriodConfig.targetLabel}</strong>.
+                    </p>
+                    <div className="rounded-xl bg-white border border-blue-200 p-3 space-y-1.5 text-[11.5px]">
+                      <div className="flex justify-between gap-3 border-b border-slate-100 pb-1">
+                        <span className="text-slate-500 font-semibold">Explorer:</span>
+                        <span className="font-bold text-[#002f76]">{emailModalFamily.childName}</span>
+                      </div>
+                      <div className="flex justify-between gap-3 border-b border-slate-100 pb-1">
+                        <span className="text-slate-500 font-semibold">Renewing to:</span>
+                        <span className="font-bold text-emerald-700">{currentPeriodConfig.targetLabel}</span>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500 font-semibold">Program:</span>
+                        <span className="font-bold text-[#002f76]">{emailModalFamily.renewingTo || emailModalFamily.previousProgram || "Choose in the renewal form"}</span>
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-blue-50 border border-blue-200 p-3 text-center">
+                      <p className="text-[11px] font-bold text-blue-900">Personal family renewal link</p>
+                      <p className="text-[11px] text-blue-700 mt-0.5 font-mono break-all">/renew?ref={emailModalFamily._id}</p>
+                    </div>
+                  </div>
+                </div>
+              ) : emailType === "payment_reminder" ? (
                 (() => {
                   const modalMatchingRecord = emailModalFamily
                     ? familyRecordMap.get(emailModalFamily._id) || null
