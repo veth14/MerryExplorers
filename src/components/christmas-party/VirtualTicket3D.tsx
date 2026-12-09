@@ -30,11 +30,17 @@ export type VirtualTicketData = {
   };
 };
 
-export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
+export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = false }: { ticket: VirtualTicketData; animateOnArrival?: boolean; kioskMode?: boolean }) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 35, active: false });
   const cardWrapRef = useRef<HTMLDivElement>(null);
+  const frontFaceRef = useRef<HTMLDivElement>(null);
+  const ticketHeaderRef = useRef<HTMLDivElement>(null);
+  const perforationRef = useRef<HTMLDivElement>(null);
+  const ripLineRef = useRef<SVGSVGElement>(null);
+  const ticketBodyRef = useRef<HTMLDivElement>(null);
+  const scannedStampRef = useRef<HTMLSpanElement>(null);
 
   const isVoided = ticket.status === "voided" || ticket.status === "rejected";
   const isVerified = ticket.status === "verified";
@@ -62,7 +68,87 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
     };
   }, [ticket.attendee.ticketToken]);
 
+  useEffect(() => {
+    if (!animateOnArrival || !ticket.attendee.checkedIn || !cardWrapRef.current) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+    const cardAnimation = cardWrapRef.current.animate(
+      [
+        { transform: "translateY(26px) rotateX(12deg) rotateY(-24deg) scale(0.92)", opacity: 0 },
+        { transform: "translateY(-5px) rotateX(-5deg) rotateY(7deg) scale(1.02)", opacity: 1, offset: 0.68 },
+        { transform: "translateY(0) rotateX(0deg) rotateY(0deg) scale(1)", opacity: 1 },
+      ],
+      { duration: 640, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+    );
+    const tearOptions: KeyframeAnimationOptions = {
+      duration: 520,
+      delay: 120,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    };
+    const tearAnimations = [
+      frontFaceRef.current?.animate(
+        [
+          { backgroundColor: "#ffffff" },
+          { backgroundColor: "#0b2a82", offset: 0.48 },
+          { backgroundColor: "#ffffff" },
+        ],
+        tearOptions
+      ),
+      ticketHeaderRef.current?.animate(
+        [
+          { transform: "translateY(0) rotate(0deg)" },
+          { transform: "translateY(-17px) rotate(-1deg)", offset: 0.45 },
+          { transform: "translateY(-5px) rotate(-0.25deg)", offset: 0.7 },
+          { transform: "translateY(0) rotate(0deg)" },
+        ],
+        tearOptions
+      ),
+      ticketBodyRef.current?.animate(
+        [
+          { transform: "translateY(0) rotate(0deg)" },
+          { transform: "translateY(18px) rotate(1deg)", offset: 0.45 },
+          { transform: "translateY(5px) rotate(0.25deg)", offset: 0.7 },
+          { transform: "translateY(0) rotate(0deg)" },
+        ],
+        tearOptions
+      ),
+      perforationRef.current?.animate(
+        [
+          { transform: "scaleX(1)", opacity: 1 },
+          { transform: "scaleX(0.88)", opacity: 0.3, offset: 0.45 },
+          { transform: "scaleX(1.03)", opacity: 1, offset: 0.7 },
+          { transform: "scaleX(1)", opacity: 1 },
+        ],
+        tearOptions
+      ),
+      ripLineRef.current?.animate(
+        [
+          { transform: "scaleX(0)", opacity: 0 },
+          { transform: "scaleX(0.72)", opacity: 1, offset: 0.34 },
+          { transform: "scaleX(1)", opacity: 0.95, offset: 0.58 },
+          { transform: "scaleX(0.25)", opacity: 0 },
+        ],
+        tearOptions
+      ),
+    ].filter((animation): animation is Animation => Boolean(animation));
+    const stampAnimation = scannedStampRef.current?.animate(
+      [
+        { transform: "rotate(-12deg) scale(2.2)", opacity: 0 },
+        { transform: "rotate(-12deg) scale(0.88)", opacity: 1, offset: 0.7 },
+        { transform: "rotate(-12deg) scale(1)", opacity: 1 },
+      ],
+      { duration: 360, delay: 560, easing: "cubic-bezier(0.18, 0.89, 0.32, 1.3)" }
+    );
+
+    return () => {
+      cardAnimation.cancel();
+      tearAnimations.forEach((animation) => animation.cancel());
+      stampAnimation?.cancel();
+    };
+  }, [animateOnArrival, ticket.attendee.checkedIn, ticket.attendee.ticketToken]);
+
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (kioskMode) return;
     if (!cardWrapRef.current) return;
     if (
       typeof window !== "undefined" &&
@@ -153,6 +239,7 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
           >
             {/* ═══════════════════ FRONT FACE (PASS + QR) ═══════════════════ */}
             <div
+              ref={frontFaceRef}
               className="absolute inset-0 w-full h-full rounded-[30px] border-4 border-[#0b2a82] bg-white overflow-hidden flex flex-col justify-between"
               style={{
                 backfaceVisibility: "hidden",
@@ -172,7 +259,7 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
               />
 
               {/* Header Foil */}
-              <div className="relative bg-gradient-to-br from-[#002f76] via-[#0044b4] to-[#1f7ae0] px-5 pt-5 pb-4 text-white">
+              <div ref={ticketHeaderRef} className="relative bg-gradient-to-br from-[#002f76] via-[#0044b4] to-[#1f7ae0] px-5 pt-5 pb-4 text-white">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className="relative h-10 w-10 rounded-xl bg-white p-1 border-2 border-[#ffd84d] shrink-0 overflow-hidden">
@@ -226,14 +313,18 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
               </div>
 
               {/* Ticket Stub Perforation Divider */}
-              <div className="relative flex items-center bg-white">
+              <div ref={perforationRef} className="relative flex items-center bg-white">
                 <span className="-ml-3.5 h-6 w-6 rounded-full bg-[#09215f] border-r-3 border-[#0b2a82] shrink-0" />
                 <div className="flex-1 border-b-2 border-dashed border-[#b6dcf5] mx-1" />
                 <span className="-mr-3.5 h-6 w-6 rounded-full bg-[#09215f] border-l-3 border-[#0b2a82] shrink-0" />
+                <svg ref={ripLineRef} aria-hidden="true" viewBox="0 0 400 24" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-6 top-1/2 h-6 w-[calc(100%-3rem)] -translate-y-1/2 opacity-0">
+                  <path d="M0 12 L12 7 L22 16 L34 8 L46 15 L58 6 L70 16 L82 8 L94 15 L106 7 L118 17 L130 8 L142 15 L154 6 L166 16 L178 8 L190 15 L202 7 L214 17 L226 8 L238 15 L250 6 L262 16 L274 8 L286 15 L298 7 L310 17 L322 8 L334 15 L346 6 L358 16 L370 8 L382 15 L400 11" fill="none" stroke="#ffd84d" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M0 12 L12 7 L22 16 L34 8 L46 15 L58 6 L70 16 L82 8 L94 15 L106 7 L118 17 L130 8 L142 15 L154 6 L166 16 L178 8 L190 15 L202 7 L214 17 L226 8 L238 15 L250 6 L262 16 L274 8 L286 15 L298 7 L310 17 L322 8 L334 15 L346 6 L358 16 L370 8 L382 15 L400 11" fill="none" stroke="white" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+                </svg>
               </div>
 
               {/* Attendee & QR Section */}
-              <div className="px-6 py-4 flex-1 flex flex-col items-center justify-between text-center gap-3">
+              <div ref={ticketBodyRef} className="px-6 py-4 flex-1 flex flex-col items-center justify-between text-center gap-3">
                 <div className="w-full space-y-1">
                   <p className="text-[10.5px] font-black uppercase tracking-[0.14em] text-[#3d5a99]">
                     {ticket.attendee.role === "student"
@@ -288,7 +379,7 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
                       )}
                       {isCheckedIn && (
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                          <span className="rotate-[-12deg] rounded-xl border-3 border-emerald-700 bg-white/95 px-3 py-1 text-[12px] font-black uppercase tracking-widest text-emerald-700 shadow-md text-center">
+                          <span ref={scannedStampRef} className="rotate-[-12deg] rounded-xl border-3 border-emerald-700 bg-white/95 px-3 py-1 text-[12px] font-black uppercase tracking-widest text-emerald-700 shadow-md text-center">
                             ✓ SCANNED · ENTRY USED
                           </span>
                         </div>
@@ -312,13 +403,15 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
               {/* Front Card Bottom Footer */}
               <div className="bg-[#f2faff] border-t-2 border-[#b6dcf5] px-5 py-3 flex items-center justify-between text-[11px] font-extrabold text-[#0b2a82]">
                 <span>Non-refundable · Non-transferable</span>
-                <button
-                  type="button"
-                  onClick={() => setIsFlipped(true)}
-                  className="text-[#0050d5] hover:underline font-black cursor-pointer print:hidden"
-                >
-                  Flip Pass ↻
-                </button>
+                  {!kioskMode && (
+                    <button
+                      type="button"
+                      onClick={() => setIsFlipped(true)}
+                      className="text-[#0050d5] hover:underline font-black cursor-pointer print:hidden"
+                    >
+                      Flip Pass ↻
+                    </button>
+                  )}
               </div>
             </div>
 
@@ -414,7 +507,7 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
       </div>
 
       {/* Controls Below 3D Card */}
-      <div className="flex flex-wrap items-center justify-center gap-2.5 print:hidden">
+      {!kioskMode && <div className="flex flex-wrap items-center justify-center gap-2.5 print:hidden">
         <button
           type="button"
           onClick={() => setIsFlipped((f) => !f)}
@@ -434,7 +527,7 @@ export function VirtualTicket3D({ ticket }: { ticket: VirtualTicketData }) {
             <span>Save QR</span>
           </a>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

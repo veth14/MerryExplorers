@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import jsQR from "jsqr";
+import NextImage from "next/image";
+import { InteractiveTicketBackground } from "@/components/christmas-party/InteractiveTicketBackground";
+import { VirtualTicket3D, type VirtualTicketData } from "@/components/christmas-party/VirtualTicket3D";
 
 type ScanResult = {
   verdict: "valid" | "already_checked_in" | "not_verified" | "voided" | "not_found";
@@ -11,10 +14,12 @@ type ScanResult = {
   orderCode?: string;
   status?: string;
   isComplimentary?: boolean;
+  complimentarySource?: string | null;
   pricingTier?: string;
   unitPrice?: number;
   matchedChildName?: string | null;
   matchedParentName?: string | null;
+  reviewNote?: string | null;
   attendee?: {
     id: string;
     fullName: string;
@@ -65,10 +70,10 @@ export function TicketQrScannerModal({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
-  const resultTimerRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const hasResultRef = useRef(false);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
+  const blockedScanCodeRef = useRef("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
@@ -81,26 +86,21 @@ export function TicketQrScannerModal({
   const [manualCode, setManualCode] = useState("");
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [scannedTicket, setScannedTicket] = useState<VirtualTicketData | null>(null);
+  const [scannedTicketLoading, setScannedTicketLoading] = useState(false);
+  const [nextScanSeconds, setNextScanSeconds] = useState<number | null>(null);
 
   useEffect(() => {
     hasResultRef.current = Boolean(result);
-    if (resultTimerRef.current) {
-      window.clearTimeout(resultTimerRef.current);
-      resultTimerRef.current = null;
-    }
-    if (result?.justCheckedIn) {
-      resultTimerRef.current = window.setTimeout(() => {
-        setResult((current) => current?.justCheckedIn ? null : current);
-        resultTimerRef.current = null;
-      }, 3000);
-    }
-    return () => {
-      if (resultTimerRef.current) {
-        window.clearTimeout(resultTimerRef.current);
-        resultTimerRef.current = null;
-      }
-    };
   }, [result]);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
 
   const stopCamera = useCallback(() => {
     if (timerRef.current) {
@@ -125,6 +125,8 @@ export function TicketQrScannerModal({
       if (!cleaned || busyRef.current) return;
       busyRef.current = true;
       setChecking(true);
+      setScannedTicket(null);
+      setScannedTicketLoading(false);
 
       try {
         const token = await getIdToken();
@@ -150,6 +152,21 @@ export function TicketQrScannerModal({
           return;
         }
         setResult(json);
+        const ticketToken = json.attendee?.ticketToken;
+        if (ticketToken) {
+          setScannedTicketLoading(true);
+          try {
+            const ticketResponse = await fetch(`/api/christmas-passes/ticket/${encodeURIComponent(ticketToken)}`, { cache: "no-store" });
+            const ticketPayload = await ticketResponse.json();
+            if (ticketResponse.ok && ticketPayload.success && ticketPayload.ticket) {
+              setScannedTicket(ticketPayload.ticket as VirtualTicketData);
+            }
+          } catch {
+            // The scan result remains usable if the public ticket preview cannot load.
+          } finally {
+            setScannedTicketLoading(false);
+          }
+        }
         const positive = json.verdict === "valid";
         playScanBeep(positive);
         if (typeof navigator !== "undefined" && navigator.vibrate) {
@@ -288,12 +305,15 @@ export function TicketQrScannerModal({
         }
 
         if (decodedValue) {
-          const nowMs = Date.now();
-          const isRecentSame =
-            lastScanRef.current.code === decodedValue && nowMs - lastScanRef.current.at < 3000;
-          if (!isRecentSame) {
-            lastScanRef.current = { code: decodedValue, at: nowMs };
-            await verifyCode(decodedValue, autoCheckIn ? "checkin" : "lookup");
+          if (blockedScanCodeRef.current !== decodedValue) {
+            if (blockedScanCodeRef.current) blockedScanCodeRef.current = "";
+            const nowMs = Date.now();
+            const isRecentSame =
+              lastScanRef.current.code === decodedValue && nowMs - lastScanRef.current.at < 3000;
+            if (!isRecentSame) {
+              lastScanRef.current = { code: decodedValue, at: nowMs };
+              await verifyCode(decodedValue, autoCheckIn ? "checkin" : "lookup");
+            }
           }
         }
       }
@@ -350,265 +370,211 @@ export function TicketQrScannerModal({
     }
   }
 
+  const scanNextTicket = useCallback(() => {
+    if (lastScanRef.current.code) blockedScanCodeRef.current = lastScanRef.current.code;
+    setResult(null);
+    setScannedTicket(null);
+    setScannedTicketLoading(false);
+    setNextScanSeconds(null);
+  }, []);
+
+  useEffect(() => {
+    if (!scannedTicket || !result?.justCheckedIn) {
+      setNextScanSeconds(null);
+      return;
+    }
+
+    let secondsLeft = 5;
+    setNextScanSeconds(secondsLeft);
+    const timer = window.setInterval(() => {
+      secondsLeft -= 1;
+      if (secondsLeft <= 0) {
+        window.clearInterval(timer);
+        scanNextTicket();
+      } else {
+        setNextScanSeconds(secondsLeft);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [result?.justCheckedIn, scannedTicket, scanNextTicket]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs">
-      <div className="w-full max-w-xl max-h-[94vh] rounded-3xl bg-white shadow-2xl border border-[#dbe6f6] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#002f76] to-[#0050d5] text-white flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[10.5px] font-extrabold uppercase tracking-widest text-[#ffd84d]">
-              Christmas Party Entrance Gate
-            </p>
-            <h3 className="text-[18px] font-black">📷 Scan Guest QR Ticket</h3>
+    <div role="dialog" aria-modal="true" aria-labelledby="ticket-scanner-title" className="fixed inset-0 z-[100] flex flex-col overflow-hidden bg-[#071b57] text-slate-900">
+      <InteractiveTicketBackground />
+      <header className="relative z-10 flex shrink-0 items-center justify-between gap-4 border-b-4 border-[#ffd84d] bg-gradient-to-br from-[#002f76] via-[#0044b4] to-[#1f7ae0] px-4 py-3.5 text-white shadow-lg sm:px-7">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border-2 border-[#ffd84d] bg-white p-1 sm:h-16 sm:w-16">
+            <NextImage src="/LOGO-noBG.png" alt="Merry Explorers" fill sizes="64px" className="object-contain p-0.5" />
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              onClose();
-            }}
-            className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center font-bold cursor-pointer"
-            aria-label="Close scanner"
-          >
-            ✕
-          </button>
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-white/80 bg-[#ffd23f] px-3 py-0.5 text-[9px] font-black uppercase tracking-[0.15em] text-[#002f76]">🎄 Official Event Ticket</span>
+            <h1 id="ticket-scanner-title" className="mt-1 truncate font-fredoka text-xl font-bold text-white drop-shadow-[0_2px_0_rgba(4,16,56,0.65)] sm:text-2xl">Merry Explorers Christmas Party</h1>
+            <p className="mt-0.5 text-xs font-semibold text-sky-100">Welcome! Show your QR ticket for entry.</p>
+          </div>
         </div>
+        <span className="shrink-0 rounded-xl border-2 border-white bg-[#ffd84d] px-3 py-1.5 text-center text-[#002f76] shadow-sm"><span className="block text-[9px] font-black uppercase leading-none">Dec</span><span className="mt-0.5 block text-lg font-black leading-none">19</span></span>
+      </header>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {/* Controls Strip: Camera Switcher & Auto-Check-In */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <div className="flex items-center gap-2 flex-wrap">
-              {cameras.length > 1 ? (
-                <select
-                  value={selectedDeviceId}
-                  onChange={(e) => setSelectedDeviceId(e.target.value)}
-                  className="rounded-xl border border-[#cbd5e1] bg-[#f8faff] px-3 py-1.5 font-bold text-[#002f76] max-w-[200px]"
-                >
-                  <option value="">Default Camera ({facingMode === "environment" ? "Back" : "Front"})</option>
-                  {cameras.map((cam, idx) => (
-                    <option key={cam.deviceId || idx} value={cam.deviceId}>
-                      {cam.label || `Camera ${idx + 1}`}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedDeviceId("");
-                    setFacingMode((m) => (m === "environment" ? "user" : "environment"));
-                  }}
-                  className="rounded-xl border border-[#cbd5e1] bg-[#f8faff] hover:bg-[#eef4ff] px-3 py-1.5 font-bold text-[#002f76] cursor-pointer"
-                >
-                  🔄 Flip Camera ({facingMode === "environment" ? "Back" : "Front"})
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="rounded-xl border border-[#cbd5e1] bg-white hover:bg-slate-50 px-3 py-1.5 font-bold text-[#475569] cursor-pointer"
-              >
-                🖼️ Scan Screenshot
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleImageUpload}
-              />
+      <main className="relative z-10 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 sm:gap-5 sm:p-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)] lg:overflow-hidden">
+        <section className="flex min-h-[390px] flex-col rounded-[28px] border-4 border-[#0b2a82] bg-white p-4 shadow-[0_0_0_4px_#fff,0_10px_0_4px_rgba(11,42,130,0.22)] sm:min-h-[430px] sm:p-5 lg:min-h-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-fredoka text-base font-bold text-[#0b2a82] sm:text-lg">Scan your ticket</h2>
+              <p className="mt-0.5 text-xs text-slate-500">Hold the QR code steady in front of the camera.</p>
             </div>
-
-            <label className="inline-flex items-center gap-2 font-bold text-[#002f76] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoCheckIn}
-                onChange={(e) => setAutoCheckIn(e.target.checked)}
-                className="h-4 w-4 accent-emerald-600"
-              />
-              <span>⚡ Auto check-in on first scan</span>
-            </label>
           </div>
 
-          {/* Live Camera Viewfinder */}
-          <div className="relative rounded-2xl overflow-hidden bg-slate-900 border-2 border-[#002f76] aspect-[4/3] sm:aspect-video flex items-center justify-center">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              autoPlay
-              className="w-full h-full object-cover"
-            />
-            <canvas ref={canvasRef} className="hidden" />
+          <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
 
-            {/* Scanning Reticle Frame */}
+          <div className="relative mx-auto mt-4 aspect-video w-full max-w-[760px] flex-none overflow-hidden rounded-[24px] border-4 border-[#0b2a82] bg-slate-950 lg:my-auto">
+            <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
+            <canvas ref={canvasRef} className="hidden" />
             {cameraReady && !cameraError && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="w-48 h-48 sm:w-56 sm:h-56 rounded-2xl border-3 border-[#ffd84d] shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+                <div className="h-48 w-48 rounded-2xl border-4 border-[#ffd84d] shadow-[0_0_0_9999px_rgba(0,0,0,0.34)] sm:h-56 sm:w-56" />
               </div>
             )}
-
+            {!cameraReady && !cameraError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950 p-6 text-center text-white">
+                <span className="text-4xl">📷</span>
+                <p className="mt-3 text-sm font-black">Starting camera…</p>
+                <p className="mt-1 text-xs text-slate-300">Camera preview will appear here.</p>
+              </div>
+            )}
             {cameraError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center text-white bg-slate-900/95 space-y-2">
-                <span className="text-3xl">📷</span>
-                <p className="text-[13px] font-bold max-w-sm leading-relaxed text-amber-200">{cameraError}</p>
+              <div className="absolute inset-0 flex flex-col items-center justify-center space-y-2 bg-slate-950 p-6 text-center text-white">
+                <span className="text-4xl">📷</span>
+                <p className="max-w-lg text-sm font-bold leading-relaxed text-amber-200">{cameraError}</p>
               </div>
             )}
-
             {checking && (
-              <div className="absolute bottom-3 inset-x-0 flex justify-center">
-                <span className="rounded-full bg-[#002f76] text-white px-4 py-1 text-[12px] font-black shadow-lg">
-                  Checking Ticket…
-                </span>
+              <div className="absolute bottom-4 inset-x-0 flex justify-center">
+                <span className="rounded-full border-2 border-white bg-[#002f76] px-5 py-2 text-sm font-black text-[#ffd84d] shadow-lg">Checking ticket…</span>
               </div>
             )}
-
-            {result?.justCheckedIn && result.attendee && (
-              <div role="status" aria-live="assertive" className="absolute inset-0 z-20 flex items-center justify-center bg-emerald-950/90 p-4">
-                <div className="relative w-full max-w-sm rounded-3xl border-2 border-emerald-300 bg-white p-6 text-center shadow-2xl">
-                  <button
-                    type="button"
-                    aria-label="Dismiss check-in confirmation"
-                    onClick={() => setResult(null)}
-                    className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-lg font-bold text-slate-600 hover:bg-slate-200"
-                  >
-                    ×
-                  </button>
-                  <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-3xl text-emerald-700">✓</div>
-                  <p className="text-[11px] font-black uppercase tracking-[0.18em] text-emerald-700">Checked In</p>
-                  <h2 className="mt-1 text-2xl font-black leading-tight text-[#002f76]">{result.attendee.fullName}</h2>
-                  {result.attendee.ticketNumber && (
-                    <p className="mt-2 inline-flex rounded-lg bg-[#0033A0] px-3 py-1 font-mono text-sm font-black text-[#ffd84d]">
-                      {result.attendee.ticketNumber}
-                    </p>
-                  )}
-                  <p className="mt-3 text-xs font-semibold text-slate-500">Ready for the next guest in 3 seconds</p>
-                </div>
-              </div>
-            )}
+            {result && <div className="absolute left-4 top-4 rounded-full border-2 border-white bg-[#ffd23f] px-3 py-1.5 text-xs font-black text-[#002f76] shadow">Scan complete · see ticket details →</div>}
           </div>
+        </section>
 
-          {/* Scan Result Card */}
-          {result && !result.justCheckedIn && (
-            <div
-              className={`rounded-2xl border-3 p-4 space-y-3 ${
-                result.verdict === "valid"
-                  ? "bg-emerald-50 border-emerald-500"
-                  : result.verdict === "already_checked_in"
-                  ? "bg-rose-50 border-rose-500"
-                  : "bg-rose-50 border-rose-400"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p
-                    className={`text-[11px] font-black uppercase tracking-wider ${
-                      result.verdict === "valid"
-                        ? "text-emerald-700"
-                        : "text-rose-700"
-                    }`}
-                  >
-                    {result.verdict === "valid"
-                      ? result.justCheckedIn
-                        ? "🎉 CHECKED IN — VERIFY ID"
-                        : "✅ VALID PASS — CHECK ID"
-                      : result.verdict === "already_checked_in"
-                      ? "🚫 ALREADY SCANNED — ENTRY USED"
-                      : result.verdict === "voided"
-                      ? "🚫 VOIDED / REJECTED PASS"
-                      : result.verdict === "not_verified"
-                      ? "⏳ PAYMENT NOT YET VERIFIED"
-                      : "❌ INVALID / NOT FOUND"}
-                  </p>
-                  {result.attendee && (
-                    <h4 className="text-[22px] font-black text-[#002f76] leading-tight mt-0.5">
-                      {result.attendee.fullName}
-                    </h4>
-                  )}
-                </div>
-
-                {result.attendee?.ticketNumber && (
-                  <span className="font-mono text-[13px] font-black bg-[#0033A0] text-[#ffd84d] px-3 py-1 rounded-xl shrink-0">
-                    {result.attendee.ticketNumber}
-                  </span>
-                )}
-              </div>
-
-              <p className="text-[13px] font-bold text-[#334155]">{result.message}</p>
-
-              {result.attendee && (
-                <div className="flex flex-wrap gap-2 text-[11.5px] font-bold text-[#475569]">
-                  {result.orderCode && <span>Order: {result.orderCode}</span>}
-                  {result.pricingTier && (
-                    <span>
-                      ·{" "}
-                      {result.pricingTier === "adventure3_free" || result.pricingTier === "complimentary" || result.isComplimentary
-                        ? result.attendee?.role === "student"
-                          ? "🎓 Student Pass · Complimentary (₱0)"
-                          : result.attendee?.role === "guardian"
-                          ? "👨‍👩‍👧 Guardian Pass · Complimentary (₱0)"
-                          : "🎁 Complimentary Pass (₱0)"
-                        : result.pricingTier === "adventure3"
-                        ? `Adventure 3 Family (₱${result.unitPrice})`
-                        : `Regular Guest (₱${result.unitPrice})`}
-                    </span>
-                  )}
-                  {result.matchedChildName && <span>· Student: {result.matchedChildName}</span>}
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-2 pt-1">
-                {result.verdict === "valid" && !result.attendee?.checkedIn && result.attendee?.ticketToken && (
-                  <button
-                    type="button"
-                    disabled={checking}
-                    onClick={() => verifyCode(result.attendee!.ticketToken!, "checkin")}
-                    className="flex-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-4 text-[13.5px] font-black shadow-sm cursor-pointer disabled:opacity-50"
-                  >
-                    ✅ ID Matches — Confirm Check-In
+        <aside className="flex min-h-[390px] flex-col overflow-y-auto rounded-[28px] border-4 border-[#0b2a82] bg-white p-5 shadow-[0_0_0_4px_#fff,0_10px_0_4px_rgba(11,42,130,0.22)] sm:min-h-[430px] sm:p-6 lg:min-h-0">
+          {scannedTicket ? (
+            <div className="flex min-h-full flex-col items-center">
+              <p className="mb-3 text-center font-fredoka text-lg font-bold text-[#0b2a82]">Your scanned ticket</p>
+              <VirtualTicket3D ticket={scannedTicket} animateOnArrival={Boolean(result?.justCheckedIn)} kioskMode />
+              <div className="mt-4 flex w-full max-w-[430px] flex-col gap-2 pb-2">
+                {result?.verdict === "valid" && !scannedTicket.attendee.checkedIn && scannedTicket.attendee.ticketToken && (
+                  <button type="button" disabled={checking} onClick={() => verifyCode(scannedTicket.attendee.ticketToken, "checkin")} className="w-full rounded-2xl border-2 border-emerald-800 bg-emerald-500 px-4 py-3 text-sm font-black text-white shadow-[0_4px_0_#065f46] hover:bg-emerald-600 disabled:opacity-50">
+                    ✓ Confirm check-in
                   </button>
                 )}
+                {nextScanSeconds !== null && (
+                  <p className="rounded-xl bg-[#f2faff] px-4 py-2.5 text-center text-sm font-bold text-[#0b2a82]" aria-live="polite">
+                    Ready for the next guest in {nextScanSeconds}…
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : scannedTicketLoading && result ? (
+            <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
+              <div className="h-12 w-12 animate-spin rounded-full border-4 border-[#b6dcf5] border-t-[#0b2a82]" />
+              <h2 className="mt-5 font-fredoka text-2xl font-bold text-[#0b2a82]">Preparing your ticket…</h2>
+              <p className="mt-2 text-sm text-[#3d5a99]">We’re bringing up your scanned pass.</p>
+            </div>
+          ) : !result ? (
+            <div className="flex h-full min-h-[350px] flex-col justify-center px-1 sm:px-3">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl border-2 border-[#b6dcf5] bg-[#f2faff] text-4xl" aria-hidden="true">🎟️</div>
+              <p className="mt-5 text-center text-[10px] font-black uppercase tracking-[0.17em] text-[#0033A0]">Official Event Ticket</p>
+              <h2 className="mt-2 text-center font-fredoka text-2xl font-bold leading-tight text-[#0b2a82] sm:text-3xl">Have your ticket ready</h2>
+              <p className="mx-auto mt-3 max-w-md text-center text-sm leading-6 text-[#3d5a99]">Hold your QR code in front of the camera. We’ll confirm your entry as soon as it scans.</p>
+              <div className="mx-auto mt-6 flex items-center gap-3 rounded-2xl border-2 border-[#b6dcf5] bg-[#f2faff] px-4 py-3 text-sm font-semibold text-[#0b2a82]">
+                <span className="text-xl" aria-hidden="true">❄️</span>
+                <span>Can’t find your ticket? Please ask our welcome team.</span>
+              </div>
+            </div>
+          ) : (
+                    <div className="flex min-h-full flex-col">
+              <div className={`rounded-[22px] border-3 p-5 ${result.verdict === "valid" ? "border-emerald-700 bg-emerald-50" : "border-red-500 bg-red-50"}`}>
+                <p className={`text-[10px] font-black uppercase tracking-[0.16em] ${result.verdict === "valid" ? "text-emerald-800" : "text-red-700"}`}>
+                  {result.verdict === "valid"
+                    ? result.justCheckedIn ? "You’re checked in" : "Ticket confirmed"
+                    : result.verdict === "already_checked_in" ? "This ticket was already used"
+                    : result.verdict === "voided" ? "Please see the welcome team"
+                    : result.verdict === "not_verified" ? "Please see the welcome team"
+                    : "We couldn’t find that ticket"}
+                </p>
+                <h2 className="mt-2 break-words font-fredoka text-3xl font-bold leading-tight text-[#0b2a82]">{result.attendee?.fullName || "Let’s get you sorted"}</h2>
+                <p className="mt-2 text-sm font-semibold leading-relaxed text-[#3d5a99]">
+                  {result.verdict === "valid" && result.justCheckedIn
+                    ? "Welcome! You’re all set. Enjoy the party."
+                    : result.verdict === "valid"
+                    ? "Your ticket is ready. Please wait for the host to confirm your entry."
+                    : result.message}
+                </p>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResult(null);
-                    lastScanRef.current = { code: "", at: 0 };
-                  }}
-                  className="flex-1 rounded-xl border-2 border-[#002f76] bg-[#002f76] hover:bg-[#003ea8] text-white px-4 py-2.5 text-[13px] font-black cursor-pointer"
-                >
-                  📷 Scan Next Ticket
+              {result.attendee && <div className="mt-5 space-y-2.5">
+                {[
+                  ["Ticket number", result.attendee?.ticketNumber || "—"],
+                  ["Pass type", result.isComplimentary ? "Complimentary pass" : result.pricingTier === "adventure3" ? "Adventure 3 family pass" : "Guest pass"],
+                  ["Entry", result.attendee?.checkedIn ? "Checked in" : result.verdict === "valid" ? "Ready to enter" : "Please ask the welcome team"],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-4 rounded-xl border-2 border-[#cfe6f9] bg-[#f8fbff] px-4 py-3">
+                    <span className="text-xs font-bold text-[#3d5a99]">{label}</span>
+                    <span className="break-words text-right text-sm font-black text-[#0b2a82]">{value}</span>
+                  </div>
+                ))}
+              </div>}
+
+              <div className="mt-auto flex flex-col gap-2 pt-5">
+                {result.verdict === "valid" && !result.attendee?.checkedIn && !result.justCheckedIn && result.attendee?.ticketToken && (
+                  <button type="button" disabled={checking} onClick={() => verifyCode(result.attendee!.ticketToken!, "checkin")} className="w-full rounded-2xl border-2 border-emerald-800 bg-emerald-500 px-4 py-3 text-sm font-black text-white shadow-[0_4px_0_#065f46] hover:bg-emerald-600 disabled:opacity-50">
+                    ✓ Confirm check-in
+                  </button>
+                )}
+                <button type="button" onClick={scanNextTicket} className="w-full rounded-2xl border-3 border-[#0b2a82] bg-[#ffd23f] px-4 py-3 text-sm font-black text-[#0b2a82] shadow-[0_4px_0_#0b2a82] transition-all hover:bg-[#ffe066] active:translate-y-0.5">
+                  Scan next ticket
                 </button>
               </div>
             </div>
           )}
+        </aside>
+      </main>
 
-          {/* Manual Fallback Code Lookup */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              verifyCode(manualCode, autoCheckIn ? "checkin" : "lookup");
-            }}
-            className="flex gap-2 pt-1 border-t border-[#edf2f7]"
-          >
-            <input
-              type="text"
-              value={manualCode}
-              onChange={(e) => setManualCode(e.target.value)}
-              placeholder="Or type Ticket # (e.g. MX-XMAS-01) or paste ticket URL"
-              className="flex-1 rounded-xl border border-[#cbd5e1] bg-[#f8faff] px-3.5 py-2 text-[13px] font-semibold text-[#002f76] outline-none focus:border-[#0050d5]"
-            />
-            <button
-              type="submit"
-              disabled={checking || !manualCode.trim()}
-              className="rounded-xl bg-[#002f76] hover:bg-[#003ea8] text-white px-4 py-2 text-[12.5px] font-bold cursor-pointer disabled:opacity-50"
-            >
-              Check
-            </button>
-          </form>
+      <footer className="relative z-10 shrink-0 border-t border-white/15 bg-[#071b57]/90 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-sky-100">Need a hand? Our welcome team is happy to help.</p>
+          <details className="group relative">
+            <summary className="cursor-pointer list-none rounded-lg px-3 py-2 text-xs font-bold text-sky-100 hover:bg-white/10 hover:text-[#ffd84d]">Staff controls</summary>
+            <div className="absolute bottom-full right-0 z-20 w-[min(92vw,1050px)] rounded-t-2xl border-2 border-[#0b2a82] bg-white p-4 shadow-[0_-8px_24px_rgba(15,23,42,0.3)]">
+              <div className="mx-auto grid max-w-6xl gap-3 md:grid-cols-[auto_auto_minmax(300px,1fr)] md:items-center">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0b2a82]">
+                  <input type="checkbox" checked={autoCheckIn} onChange={(e) => setAutoCheckIn(e.target.checked)} className="h-4 w-4 accent-[#0033A0]" />
+                  Check in automatically
+                </label>
+                {cameras.length > 1 ? (
+                  <select value={selectedDeviceId} onChange={(e) => setSelectedDeviceId(e.target.value)} className="rounded-lg border-2 border-[#b6dcf5] bg-[#f2faff] px-3 py-2 text-xs font-bold text-[#0b2a82]" aria-label="Choose camera">
+                    <option value="">Default camera ({facingMode === "environment" ? "back" : "front"})</option>
+                    {cameras.map((cam, idx) => <option key={cam.deviceId || idx} value={cam.deviceId}>{cam.label || `Camera ${idx + 1}`}</option>)}
+                  </select>
+                ) : (
+                  <button type="button" onClick={() => { setSelectedDeviceId(""); setFacingMode((m) => m === "environment" ? "user" : "environment"); }} className="rounded-lg border-2 border-[#b6dcf5] px-3 py-2 text-xs font-bold text-[#0b2a82] hover:bg-[#f2faff]">
+                    Flip camera
+                  </button>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => fileInputRef.current?.click()} className="rounded-lg border-2 border-[#b6dcf5] px-3 py-2 text-xs font-bold text-[#0b2a82] hover:bg-[#f2faff]">Scan a ticket screenshot</button>
+                  <form onSubmit={(e) => { e.preventDefault(); verifyCode(manualCode, autoCheckIn ? "checkin" : "lookup"); }} className="flex min-w-[280px] flex-1 gap-2">
+                    <input type="text" value={manualCode} onChange={(e) => setManualCode(e.target.value)} placeholder="Ticket number or ticket URL" aria-label="Ticket number or ticket URL" className="min-w-0 flex-1 rounded-lg border-2 border-[#b6dcf5] bg-[#f2faff] px-3 py-2 text-xs font-bold text-[#0b2a82] outline-none focus:border-[#0b2a82]" />
+                    <button type="submit" disabled={checking || !manualCode.trim()} className="rounded-xl border-2 border-[#0b2a82] bg-[#ffd23f] px-4 py-2 text-xs font-black text-[#0b2a82] disabled:opacity-50">{checking ? "Checking…" : "Check"}</button>
+                  </form>
+                  <button type="button" onClick={() => { stopCamera(); onClose(); }} className="rounded-lg px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50">Exit scanner</button>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }
