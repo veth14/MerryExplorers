@@ -76,13 +76,6 @@ export async function POST(request: Request) {
   if ("response" in auth) return auth.response;
 
   try {
-    const body = await request.json();
-    const { name, previousProgram } = body;
-
-    if (typeof name !== "string" || !name.trim()) {
-      return NextResponse.json({ error: "Period name is required" }, { status: 400 });
-    }
-
     const { db } = await connectToDatabase();
     const settings = await db.collection("settings").findOne({ _key: RENEWAL_SETTINGS_KEY });
     const configuredTarget = getConfiguredRenewalTarget(settings?.programs || []);
@@ -92,16 +85,18 @@ export async function POST(request: Request) {
         { status: 409 }
       );
     }
-    const cleanName = name.trim();
-    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-    if (!slug) {
-      return NextResponse.json({ error: "Period name must contain letters or numbers." }, { status: 400 });
-    }
     const { targetAdventure, targetAdventureYear } = configuredTarget;
+    const cleanName = `Adventure ${targetAdventure} Renewal · ${targetAdventureYear}`;
+    const slug = `adventure-${targetAdventure}-renewal-${targetAdventureYear}`;
 
-    const existingPeriod = await db.collection("renewal_periods").findOne({ slug });
+    const existingPeriod = await db.collection("renewal_periods").findOne({
+      $or: [
+        { slug },
+        { targetAdventure, targetAdventureYear },
+      ],
+    });
     if (existingPeriod) {
-      return NextResponse.json({ error: "A renewal period with this name already exists." }, { status: 409 });
+      return NextResponse.json({ error: `A renewal period already exists for Adventure ${targetAdventure} · ${targetAdventureYear}.` }, { status: 409 });
     }
 
     await db.collection("renewal_periods").updateMany({ isActive: true }, { $set: { isActive: false } });
@@ -112,7 +107,7 @@ export async function POST(request: Request) {
       targetProgram: `Adventure ${targetAdventure}`,
       targetAdventure,
       targetAdventureYear,
-      previousProgram: previousProgram || "",
+      previousProgram: "",
       createdAt: new Date(),
       isDefault: false,
       isActive: true,

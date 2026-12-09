@@ -37,7 +37,6 @@ export function RenewalPeriodsManager() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
-  const [name, setName] = useState("");
 
   const loadPeriods = useCallback(async () => {
     setLoading(true);
@@ -61,8 +60,8 @@ export function RenewalPeriodsManager() {
 
   const createPeriod = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!name.trim()) {
-      setError("Enter a name for this renewal period.");
+    if (!configuredTarget?.nextAdventureStart) {
+      setError("Set the next Adventure start date in Programs first.");
       return;
     }
     setSaving(true);
@@ -71,13 +70,10 @@ export function RenewalPeriodsManager() {
       const response = await adminFetch("/api/renewals/periods", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-        }),
+        body: JSON.stringify({}),
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || "Could not create this period.");
-      setName("");
       setIsCreating(false);
       await loadPeriods();
     } catch (createError) {
@@ -157,16 +153,15 @@ export function RenewalPeriodsManager() {
               </div>
             </div>
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
-              <label className="block text-[12px] font-bold text-slate-700">
-                Period name <span className="text-rose-500">*</span>
-                <input
-                  autoFocus
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder={`e.g. Adventure ${configuredTarget?.targetAdventure ?? "?"} Renewal`}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-[13px] font-medium outline-none focus:border-[#0033A0] focus:ring-2 focus:ring-[#0033A0]/10"
-                />
-              </label>
+              <div className="block text-[12px] font-bold text-slate-700">
+                Period name
+                <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[13px] font-bold text-[#002f76]">
+                  {configuredTarget
+                    ? `Adventure ${configuredTarget.targetAdventure} Renewal · ${configuredTarget.targetAdventureYear}`
+                    : "Loading target adventure…"}
+                </div>
+                <p className="mt-1 text-[11px] font-medium text-slate-500">Generated from the target Adventure in Programs.</p>
+              </div>
               <label className="block text-[12px] font-bold text-slate-700">
                 Target adventure
                 <div className="mt-1.5 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-3">

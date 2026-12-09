@@ -949,7 +949,7 @@ export default function RenewalsPage() {
               >
                 {periods.length ? periods.map((p) => (
                   <option key={p.slug} value={p.slug}>
-                    {p.name}{p.targetAdventureYear ? ` · ${p.targetAdventureYear}` : ""}{p.isActive ? " · Current" : ""}
+                    {p.name}{p.targetAdventureYear && !String(p.name).includes(String(p.targetAdventureYear)) ? ` · ${p.targetAdventureYear}` : ""}{p.isActive ? " · Current" : ""}
                   </option>
                 )) : <option value="">{loading ? "Loading renewal periods…" : "No renewal periods available"}</option>}
               </select>
