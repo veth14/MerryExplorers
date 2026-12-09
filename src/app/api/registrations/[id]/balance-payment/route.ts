@@ -22,7 +22,7 @@ cloudinary.config({
 
 const METHODS = ["gcash", "bpi", "mari-bank"];
 const SETTLEABLE_STATUSES = ["approved", "active"];
-const MAX_RECEIPT_CHARS = 2_500_000; // base64 text; the page already compresses to ~1.2MB
+const MAX_RECEIPT_CHARS = 3_800_000; // combined base64 text for up to 4 compressed receipts
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const peso = (n: number) => `₱${n.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -50,13 +50,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return NextResponse.json({ error: "Invalid registration ID" }, { status: 400 });
     }
 
-    let uploadedPublicId = "";
+    const uploadedPublicIds: string[] = [];
 
     try {
         const body = await request.json();
         const {
             paymentMethod,
             receiptBase64,
+            receiptBase64List,
             referenceNumber,
             amountPaid,
             paidOn,
@@ -74,6 +75,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const amount = r2(Number(amountPaid));
         const reference = String(referenceNumber ?? "").trim();
         const paidOnDate = paidOn ? new Date(paidOn) : null;
+        const receiptInputs = Array.isArray(receiptBase64List)
+            ? receiptBase64List.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+            : typeof receiptBase64 === "string" && receiptBase64.trim() ? [receiptBase64] : [];
 
         if (!METHODS.includes(paymentMethod)) {
             return NextResponse.json({ error: "Invalid payment method." }, { status: 400 });
@@ -84,11 +88,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (!reference) {
             return NextResponse.json({ error: "Reference number is required." }, { status: 400 });
         }
-        if (typeof receiptBase64 !== "string" || !/^data:(image\/|application\/pdf)/.test(receiptBase64)) {
+        if (!receiptInputs.length || receiptInputs.length > 4 || receiptInputs.some((value) => !/^data:(image\/|application\/pdf)/.test(value))) {
             return NextResponse.json({ error: "A receipt image or PDF is required." }, { status: 400 });
         }
-        if (receiptBase64.length > MAX_RECEIPT_CHARS) {
-            return NextResponse.json({ error: "The receipt file is too large." }, { status: 413 });
+        if (receiptInputs.reduce((sum, value) => sum + value.length, 0) > MAX_RECEIPT_CHARS) {
+            return NextResponse.json({ error: "The combined receipt files are too large. Upload fewer or smaller files." }, { status: 413 });
         }
         if (!paidOnDate || isNaN(paidOnDate.getTime())) {
             return NextResponse.json({ error: "A valid date paid is required." }, { status: 400 });
@@ -197,18 +201,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         // ── upload the receipt (Cloudinary, same folder as parent receipts) ──
-        let receiptUrl = "";
+        const receiptUploads: Array<{ url: string; publicId: string }> = [];
         try {
-            const up = await cloudinary.uploader.upload(receiptBase64, {
-                folder: "merry_explorers_receipts",
-                resource_type: "auto", // "auto" so PDFs are accepted too
-            });
-            receiptUrl = up.secure_url;
-            uploadedPublicId = up.public_id;
+            for (const receiptData of receiptInputs) {
+                const up = await cloudinary.uploader.upload(receiptData, {
+                    folder: "merry_explorers_receipts",
+                    resource_type: "auto",
+                });
+                receiptUploads.push({ url: up.secure_url, publicId: up.public_id });
+                uploadedPublicIds.push(up.public_id);
+            }
         } catch (err) {
             console.error("[balance-payment] Cloudinary upload failed:", err);
+            await Promise.all(uploadedPublicIds.map((publicId) => cloudinary.uploader.destroy(publicId).catch(() => {})));
+            uploadedPublicIds.length = 0;
             return NextResponse.json({ error: "Failed to upload the receipt. Please try again." }, { status: 502 });
         }
+        const receiptUrl = receiptUploads[0]?.url || "";
+        const receiptPublicId = receiptUploads[0]?.publicId || "";
+        const receiptUrls = receiptUploads.map((uploaded) => uploaded.url);
+        const receiptPublicIds = receiptUploads.map((uploaded) => uploaded.publicId);
 
         // ── save atomically ──
         const now = new Date();
@@ -218,7 +230,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             paymentMethod,
             referenceNumber: reference,
             receiptUrl,
-            receiptPublicId: uploadedPublicId,
+            receiptPublicId,
+            receiptUrls,
+            receiptPublicIds,
             paidOn: paidOnDate,
             recordedAt: now,
             verified: true, // the admin has the receipt in hand
@@ -249,13 +263,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         );
 
         if (res.matchedCount === 0) {
-            await cloudinary.uploader.destroy(uploadedPublicId).catch(() => { });
+            await Promise.all(uploadedPublicIds.map((publicId) => cloudinary.uploader.destroy(publicId).catch(() => { })));
+            uploadedPublicIds.length = 0;
             return NextResponse.json(
                 { error: "This registration was changed by someone else while saving. Nothing was recorded. Please try again." },
                 { status: 409 }
             );
         }
-        uploadedPublicId = ""; // saved, keep the receipt
+        uploadedPublicIds.length = 0; // saved, keep all receipts
 
         // ── audit log ──
         const childName = `${reg.childInfo?.firstName ?? ""} ${reg.childInfo?.lastName ?? ""}`.trim() || "student";
@@ -288,7 +303,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             fullySettled: alloc.fullySettled,
         });
     } catch (error: any) {
-        if (uploadedPublicId) await cloudinary.uploader.destroy(uploadedPublicId).catch(() => { });
+        await Promise.all(uploadedPublicIds.map((publicId) => cloudinary.uploader.destroy(publicId).catch(() => { })));
         console.error("[balance-payment POST]", error);
         return NextResponse.json({ error: error.message || "Failed to record the payment" }, { status: 500 });
     }

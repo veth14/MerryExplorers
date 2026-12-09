@@ -33,6 +33,8 @@ type Payment = {
   paymentMethod: string;
   referenceNumber?: string;
   receiptBase64?: string;
+  receiptUrls?: string[];
+  receiptBase64List?: string[];
   submittedAt: string;
   verified: boolean;
   rejected: boolean;
@@ -64,6 +66,8 @@ type Account = {
       paymentMethod?: string;
       referenceNumber?: string;
       receiptBase64?: string;
+      receiptUrls?: string[];
+      receiptBase64List?: string[];
       submittedAt: string;
       verified: boolean;
       rejected: boolean;
@@ -603,6 +607,7 @@ const firstPaymentOf = (r: any, advNum?: number): Payment => ({
   paymentMethod: r.paymentMethod || "",
   referenceNumber: r.referenceNumber,
   receiptBase64: r.receiptUrl || r.receiptBase64,
+  receiptUrls: Array.isArray(r.receiptUrls) ? r.receiptUrls : undefined,
   submittedAt: r.submittedAt || new Date().toISOString(),
   verified: isRegistrationVerified(r.status),
   rejected: r.status === "rejected",
@@ -618,6 +623,7 @@ const balancePaymentOf = (r: any, b: any, advNum?: number): Payment => ({
   paymentMethod: b.paymentMethod || "",
   referenceNumber: b.referenceNumber,
   receiptBase64: b.receiptUrl,
+  receiptUrls: Array.isArray(b.receiptUrls) ? b.receiptUrls : undefined,
   submittedAt: b.paidOn || b.recordedAt || new Date().toISOString(),
   verified: b.verified !== false,
   rejected: false,
@@ -687,6 +693,8 @@ function dpToPayment(acc: Account): Payment {
     paymentMethod: dp.paymentMethod || "",
     referenceNumber: dp.referenceNumber,
     receiptBase64: dp.receiptBase64,
+    receiptUrls: Array.isArray(dp.receiptUrls) ? dp.receiptUrls : undefined,
+    receiptBase64List: Array.isArray(dp.receiptBase64List) ? dp.receiptBase64List : undefined,
     submittedAt: dp.submittedAt,
     verified: dp.verified,
     rejected: dp.rejected,
@@ -775,8 +783,8 @@ function AdminPaymentsPageInner() {
   const [manualOpen, setManualOpen] = useState(false);
   const [manualAdventureMode, setManualAdventureMode] = useState<"past" | "current" | "next">("current");
   const [form, setForm] = useState({ ...EMPTY_FORM, paidOn: todayIso() });
-  const [receipt, setReceipt] = useState<string | null>(null);
-  const [receiptName, setReceiptName] = useState("");
+  const [receiptFiles, setReceiptFiles] = useState<Array<{ data: string; name: string; file: File }>>([]);
+  const receipt = receiptFiles[0]?.data ?? null;
   const [parentFilter, setParentFilter] = useState("");
   const [manualSaving, setManualSaving] = useState(false);
   const [manualError, setManualError] = useState("");
@@ -953,8 +961,7 @@ function AdminPaymentsPageInner() {
       amountPaid: amount,
     });
     setParentFilter(searchParams.get("childName") ?? searchParams.get("parentName") ?? "");
-    setReceipt(null);
-    setReceiptName("");
+    setReceiptFiles([]);
     setManualError("");
     setOcrLoading(false);
     setOcrAmount(null);
@@ -1655,8 +1662,7 @@ function AdminPaymentsPageInner() {
 
   function openManual() {
     setForm({ ...EMPTY_FORM, paidOn: todayIso() });
-    setReceipt(null);
-    setReceiptName("");
+    setReceiptFiles([]);
     setParentFilter("");
     setManualError("");
     setOcrLoading(false);
@@ -1680,8 +1686,7 @@ function AdminPaymentsPageInner() {
       previousAdventureBalance: typeof r.previousAdventureBalance === "number" ? String(r.previousAdventureBalance) : "",
     });
     setParentFilter(fullChildName(r));
-    setReceipt(null);
-    setReceiptName("");
+    setReceiptFiles([]);
     setManualError("");
     setOcrLoading(false);
     setOcrAmount(null);
@@ -1903,54 +1908,84 @@ function AdminPaymentsPageInner() {
     return everyPayment.find((p) => normRef(p.payment.referenceNumber) === r) ?? null;
   }, [form.referenceNumber, everyPayment]);
 
-  async function handleReceiptFile(file: File | undefined) {
-    if (!file) return;
+  function scanReceiptFile(file: File, data: string) {
+    if (!data.startsWith("data:image")) {
+      ocrRunRef.current++;
+      setOcrLoading(false);
+      setOcrInfo(null);
+      setOcrAmount(null);
+      return;
+    }
+    const run = ++ocrRunRef.current;
+    setOcrLoading(true);
+    setOcrInfo(null);
+    setOcrAmount(null);
+    readReceipt(file, data)
+      .then((res) => {
+        if (run !== ocrRunRef.current) return;
+        const prev = lastOcrRef.current;
+        lastOcrRef.current = res;
+        setOcrInfo(res);
+        setOcrAmount(res.amount);
+        setForm((f) => {
+          const next = { ...f };
+          if (res.reference && (!f.referenceNumber || f.referenceNumber === prev?.reference)) next.referenceNumber = res.reference;
+          if (res.amount != null && (!f.amountPaid || Number(f.amountPaid) === prev?.amount)) next.amountPaid = String(res.amount);
+          if (res.date && !paidOnTouched.current) next.paidOn = res.date;
+          if (res.method && !methodTouched.current) next.paymentMethod = res.method;
+          return next;
+        });
+      })
+      .catch(() => {
+        if (run === ocrRunRef.current) setOcrInfo({ reference: "", amount: null, date: null, method: null });
+      })
+      .finally(() => {
+        if (run === ocrRunRef.current) setOcrLoading(false);
+      });
+  }
+
+  async function handleReceiptFiles(fileList: FileList | null) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
     setManualError("");
     try {
-      const data = await fileToReceipt(file);
-      setReceipt(data);
-      setReceiptName(file.name);
-      // Read the reference no., amount, date and bank off the receipt and fill the form with them
-      if (data.startsWith("data:image")) {
-        const run = ++ocrRunRef.current;
-        setOcrLoading(true);
-        setOcrInfo(null);
-        setOcrAmount(null);
-        readReceipt(file, data)
-          .then((res) => {
-            if (run !== ocrRunRef.current) return; // a newer receipt was uploaded (or this one removed) meanwhile
-            const prev = lastOcrRef.current;
-            lastOcrRef.current = res;
-            setOcrInfo(res);
-            setOcrAmount(res.amount);
-            setForm((f) => {
-              const next = { ...f };
-              // a field is only replaced when it is empty or still holds what the previous scan put there,
-              // so anything the admin typed or changed by hand is never overwritten
-              if (res.reference && (!f.referenceNumber || f.referenceNumber === prev?.reference)) next.referenceNumber = res.reference;
-              if (res.amount != null && (!f.amountPaid || Number(f.amountPaid) === prev?.amount)) next.amountPaid = String(res.amount);
-              if (res.date && !paidOnTouched.current) next.paidOn = res.date;
-              if (res.method && !methodTouched.current) next.paymentMethod = res.method;
-              return next;
-            });
-          })
-          .catch(() => {
-            if (run === ocrRunRef.current) setOcrInfo({ reference: "", amount: null, date: null, method: null });
-          })
-          .finally(() => {
-            if (run === ocrRunRef.current) setOcrLoading(false);
-          });
-      } else {
-        // a PDF can't be scanned here: the admin types the details in
+      const remainingSlots = 4 - receiptFiles.length;
+      if (remainingSlots <= 0) return setManualError("A payment can include up to 4 receipt files.");
+      const additions = await Promise.all(files.slice(0, remainingSlots).map(async (file) => ({
+        data: await fileToReceipt(file),
+        name: file.name,
+        file,
+      })));
+      const combinedSize = [...receiptFiles, ...additions].reduce((total, item) => total + item.data.length, 0);
+      if (combinedSize > 3_800_000) {
+        return setManualError("These receipts are too large to submit together. Please use smaller files or upload fewer receipts.");
+      }
+      const needsImageScan = !receiptFiles.some((item) => item.data.startsWith("data:image"));
+      setReceiptFiles((current) => [...current, ...additions]);
+      // Use the first image for automatic field extraction; the amount/reference
+      // still describe one payment that may have supporting receipt pages.
+      const scanSource = needsImageScan ? additions.find((item) => item.data.startsWith("data:image")) : null;
+      if (scanSource) scanReceiptFile(scanSource.file, scanSource.data);
+      if (files.length > remainingSlots) setManualError("Only the first 4 receipt files were added.");
+    } catch (e: any) {
+      setManualError(e.message || "Receipt upload failed.");
+    }
+  }
+
+  function removeReceiptFile(index: number) {
+    const next = receiptFiles.filter((_, itemIndex) => itemIndex !== index);
+    const previousScanIndex = receiptFiles.findIndex((item) => item.data.startsWith("data:image"));
+    setReceiptFiles(next);
+    if (index === previousScanIndex) {
+      lastOcrRef.current = null;
+      const nextScanSource = next.find((item) => item.data.startsWith("data:image"));
+      if (nextScanSource) scanReceiptFile(nextScanSource.file, nextScanSource.data);
+      else {
         ocrRunRef.current++;
         setOcrLoading(false);
         setOcrInfo(null);
         setOcrAmount(null);
       }
-    } catch (e: any) {
-      setReceipt(null);
-      setReceiptName("");
-      setManualError(e.message || "Receipt upload failed.");
     }
   }
 
@@ -1981,7 +2016,7 @@ function AdminPaymentsPageInner() {
   async function removeDuplicateReceipt(item: DetailItem) {
     if (!user || removingReceipt) return;
     const confirmed = window.confirm(
-      "Remove this duplicate receipt image? The payment record and reference number will stay in the history."
+      "Remove the receipt files for this duplicate payment? The payment record and reference number will stay in the history."
     );
     if (!confirmed) return;
 
@@ -2078,7 +2113,7 @@ function AdminPaymentsPageInner() {
     if (amountShort > 0) return setManualError(`The amount is short by ${fmtCurrency(amountShort)}. Amount due is ${fmtCurrency(expectedNow ?? 0)}.`);
     if (!form.paidOn) return setManualError("Enter the date the parent paid.");
     if (!form.referenceNumber.trim()) return setManualError("Reference number is required (copy it from the receipt).");
-    if (!receipt) return setManualError("Please upload the receipt (photo or screenshot).");
+    if (!receiptFiles.length) return setManualError("Please upload at least one receipt (photo or screenshot).");
     if (needsPreviousAdventureBalance && form.verifyNow && form.previousAdventureBalance.trim() !== "") {
       const previousBalance = Number(form.previousAdventureBalance);
       if (!Number.isFinite(previousBalance) || previousBalance < 0 || Math.abs(Math.round(previousBalance * 100) - previousBalance * 100) > 0.000001) {
@@ -2122,6 +2157,7 @@ function AdminPaymentsPageInner() {
           const r = await postJson(`/api/registrations/${form.registrationId}/balance-payment`, "POST", {
             paymentMethod: form.paymentMethod,
             receiptBase64: receipt,
+            receiptBase64List: receiptFiles.map((item) => item.data),
             referenceNumber: form.referenceNumber.trim(),
             amountPaid: amount,
             paidOn: adminFields.submittedAt,
@@ -2152,6 +2188,7 @@ function AdminPaymentsPageInner() {
           const r1 = await postJson(`/api/registrations/${form.registrationId}/payment`, "POST", {
             paymentMethod: form.paymentMethod,
             receiptBase64: receipt,
+            receiptBase64List: receiptFiles.map((item) => item.data),
             uniformOrdered: form.uniformOrdered,
             lanyardOrdered: false,
             welcomeKitOrdered: false,
@@ -2185,6 +2222,7 @@ function AdminPaymentsPageInner() {
           paymentMethod: form.paymentMethod,
           referenceNumber: form.referenceNumber.trim(),
           receiptBase64: receipt,
+          receiptBase64List: receiptFiles.map((item) => item.data),
           verified: form.verifyNow,
           ...adminFields,
         });
@@ -2960,6 +2998,15 @@ function AdminPaymentsPageInner() {
                       </div>
                     )}
                   </div>
+                  {((payment.receiptUrls?.length ?? 0) > 1 || (payment.receiptBase64List?.length ?? 0) > 1) && (
+                    <div style={{ marginTop: "8px", display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                      {(payment.receiptUrls || payment.receiptBase64List || []).slice(1).map((url, index) => (
+                        <a key={`${url}-${index}`} href={url} target="_blank" rel="noreferrer" style={{ padding: "6px 9px", border: "1px solid #bfdbfe", borderRadius: "8px", background: "#eff6ff", color: "#0050d5", fontSize: "11px", fontWeight: 700 }}>
+                          📎 View receipt {index + 2}
+                        </a>
+                      ))}
+                    </div>
+                  )}
                   {isDupRef && payment.receiptBase64 && (
                     <button
                       type="button"
@@ -3044,7 +3091,6 @@ function AdminPaymentsPageInner() {
         const row: CSSProperties = { display: "flex", justifyContent: "space-between", gap: "12px", padding: "4px 0", color: "#334155", fontWeight: 600 };
         const muted: CSSProperties = { color: "#94a3b8" };
         const useBtn: CSSProperties = { marginTop: "10px", width: "100%", padding: "9px 12px", borderRadius: "10px", border: "none", background: "#0050d5", color: "white", fontSize: "12px", fontWeight: 700, cursor: "pointer" };
-        const isImageReceipt = !!receipt && receipt.startsWith("data:image");
         const pctRes = Math.round(RESERVATION_RATE * 100);
         const pctInt = Math.round(WEEKLY_INTEREST_RATE * 100);
 
@@ -3470,25 +3516,27 @@ function AdminPaymentsPageInner() {
                   </div>
 
                   <span style={label}>Receipt (required)</span>
-                  <label style={{ display: "block", border: "2px dashed #cbd5e1", borderRadius: "14px", padding: "12px", background: "#f8faff", textAlign: "center", cursor: "pointer" }}>
-                    <input type="file" accept="image/*,application/pdf" style={{ display: "none" }} onChange={(e) => { handleReceiptFile(e.target.files?.[0]); e.target.value = ""; }} />
-                    {receipt ? (
-                      isImageReceipt ? (
-                        <img src={receipt} alt="Receipt preview" style={{ width: "100%", maxHeight: "260px", objectFit: "contain", borderRadius: "10px" }} />
-                      ) : (
-                        <div style={{ padding: "40px 0", fontSize: "13px", color: "#334155", fontWeight: 700 }}>📄 {receiptName}</div>
-                      )
-                    ) : (
-                      <div style={{ padding: "40px 8px", color: "#94a3b8", fontSize: "13px", fontWeight: 600 }}>
-                        <div style={{ fontSize: "30px", marginBottom: "6px" }}>📎</div>
-                        Click to upload a photo, screenshot, or PDF
-                      </div>
-                    )}
+                  <label style={{ display: "block", border: "2px dashed #cbd5e1", borderRadius: "14px", padding: "12px", background: "#f8faff", textAlign: "center", cursor: receiptFiles.length >= 4 ? "not-allowed" : "pointer", opacity: receiptFiles.length >= 4 ? 0.6 : 1 }}>
+                    <input type="file" accept="image/*,application/pdf" multiple disabled={receiptFiles.length >= 4} style={{ display: "none" }} onChange={(e) => { void handleReceiptFiles(e.target.files); e.target.value = ""; }} />
+                    <div style={{ padding: "18px 8px", color: "#64748b", fontSize: "12px", fontWeight: 700 }}>
+                      <div style={{ fontSize: "24px", marginBottom: "4px" }}>📎</div>
+                      {receiptFiles.length ? "Add more receipts" : "Click to upload receipt photos or PDFs"}
+                      <div style={{ marginTop: "3px", fontSize: "10.5px", fontWeight: 500, color: "#94a3b8" }}>Up to 4 files · the first image is auto-scanned</div>
+                    </div>
                   </label>
-                  {receipt && (
-                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: "6px", fontSize: "11px", color: "#64748b" }}>
-                      <span>{receiptName}</span>
-                      <button onClick={() => { ocrRunRef.current++; setOcrLoading(false); setOcrInfo(null); setReceipt(null); setReceiptName(""); setOcrAmount(null); }} style={{ border: "none", background: "none", color: "#b91c1c", fontWeight: 700, cursor: "pointer", fontSize: "11px" }}>Remove</button>
+                  {receiptFiles.length > 0 && (
+                    <div style={{ display: "grid", gap: "6px", marginTop: "8px" }}>
+                      {receiptFiles.map((item, index) => (
+                        <div key={`${item.name}-${index}`} style={{ display: "flex", alignItems: "center", gap: "9px", padding: "7px 9px", border: "1px solid #e2e8f0", borderRadius: "10px", background: "#fff" }}>
+                          {item.data.startsWith("data:image") ? (
+                            <img src={item.data} alt={`Receipt ${index + 1} preview`} style={{ width: "42px", height: "42px", objectFit: "cover", borderRadius: "7px", border: "1px solid #e2e8f0" }} />
+                          ) : <span style={{ width: "42px", textAlign: "center", fontSize: "20px" }}>📄</span>}
+                          <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "11px", color: "#334155" }}>
+                            {item.name}{index === receiptFiles.findIndex((file) => file.data.startsWith("data:image")) ? " · Auto-scan source" : ""}
+                          </span>
+                          <button type="button" onClick={() => removeReceiptFile(index)} style={{ border: "none", background: "none", color: "#b91c1c", fontWeight: 700, cursor: "pointer", fontSize: "11px" }}>Remove</button>
+                        </div>
+                      ))}
                     </div>
                   )}
 

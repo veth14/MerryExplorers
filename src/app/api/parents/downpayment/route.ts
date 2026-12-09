@@ -6,14 +6,27 @@ import { hasDuplicatePaymentReference } from "@/lib/payment-reference";
 export async function POST(request: Request) {
   try {
     const data = await request.json();
-    const { uid, paymentMethod, receiptBase64, referenceNumber, amountPaid } = data;
+    const { uid, paymentMethod, receiptBase64, receiptBase64List, referenceNumber, amountPaid } = data;
+    const receiptInputs = Array.isArray(receiptBase64List)
+      ? receiptBase64List.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : typeof receiptBase64 === "string" && receiptBase64.trim() ? [receiptBase64] : [];
 
-    if (!uid || !paymentMethod || !receiptBase64) {
+    if (!uid || !paymentMethod || !receiptInputs.length) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    const auth = await requireParent(request, uid);
-    if ("response" in auth) return auth.response;
+    const adminAuth = await requireAdmin(request);
+    const isAdmin = !("response" in adminAuth);
+    if (!isAdmin) {
+      const parentAuth = await requireParent(request, uid);
+      if ("response" in parentAuth) return parentAuth.response;
+    }
+    if (receiptInputs.length > 4 || receiptInputs.some((value) => !/^data:(image\/|application\/pdf)/.test(value))) {
+      return NextResponse.json({ error: "Upload up to 4 valid receipt images or PDFs." }, { status: 400 });
+    }
+    if (receiptInputs.reduce((sum, value) => sum + value.length, 0) > 3_800_000) {
+      return NextResponse.json({ error: "The combined receipt files are too large. Upload fewer or smaller files." }, { status: 413 });
+    }
 
     const { db } = await connectToDatabase();
     if (await hasDuplicatePaymentReference(db, referenceNumber)) {
@@ -28,7 +41,8 @@ export async function POST(request: Request) {
           "renewalStatus.downpayment": {
             submitted: true,
             paymentMethod,
-            receiptBase64,
+            receiptBase64: receiptInputs[0],
+            receiptBase64List: receiptInputs,
             referenceNumber: referenceNumber || "",
             amountPaid: amountPaid || 0,
             submittedAt: new Date().toISOString(),

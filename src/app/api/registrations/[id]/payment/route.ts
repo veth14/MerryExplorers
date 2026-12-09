@@ -32,6 +32,7 @@ export async function POST(
     const {
       paymentMethod,
       receiptBase64,
+      receiptBase64List,
       uniformOrdered,
       lanyardOrdered,
       welcomeKitOrdered,
@@ -47,7 +48,10 @@ export async function POST(
       submittedAt: clientSubmittedAt,
     } = data;
 
-    if (!paymentMethod || !receiptBase64) {
+    const receiptInputs = Array.isArray(receiptBase64List)
+      ? receiptBase64List.filter((value: unknown): value is string => typeof value === "string" && value.trim().length > 0)
+      : typeof receiptBase64 === "string" && receiptBase64.trim() ? [receiptBase64] : [];
+    if (!paymentMethod || receiptInputs.length === 0) {
       return NextResponse.json({ error: "Missing required payment fields" }, { status: 400 });
     }
 
@@ -64,6 +68,12 @@ export async function POST(
 
     const adminAuth = await requireAdmin(request);
     const isAdmin = !("response" in adminAuth);
+    if (!isAdmin && receiptInputs.length > 1) {
+      return NextResponse.json({ error: "Multiple receipts can only be uploaded by an admin." }, { status: 403 });
+    }
+    if (receiptInputs.length > 4 || receiptInputs.some((value) => !/^data:(image\/|application\/pdf)/.test(value)) || receiptInputs.reduce((sum, value) => sum + value.length, 0) > 3_800_000) {
+      return NextResponse.json({ error: "Upload up to 4 valid receipt files with a combined size under 3.8 MB." }, { status: 413 });
+    }
 
     if (await hasDuplicatePaymentReference(db, referenceNumber, id)) {
       return NextResponse.json({ error: "This reference number has already been used for another payment. Please check your receipt and submit the correct one." }, { status: 409 });
@@ -216,19 +226,24 @@ export async function POST(
     }
 
     // Upload receipt to Cloudinary
-    let receiptUrl = "";
-    let receiptPublicId = "";
+    const uploadedReceipts: Array<{ url: string; publicId: string }> = [];
     try {
-      const uploadResult = await cloudinary.uploader.upload(receiptBase64, {
-        folder: "merry_explorers_receipts",
-        resource_type: "image",
-      });
-      receiptUrl = uploadResult.secure_url;
-      receiptPublicId = uploadResult.public_id;
+      for (const receiptData of receiptInputs) {
+        const uploadResult = await cloudinary.uploader.upload(receiptData, {
+          folder: "merry_explorers_receipts",
+          resource_type: "auto",
+        });
+        uploadedReceipts.push({ url: uploadResult.secure_url, publicId: uploadResult.public_id });
+      }
     } catch (err: any) {
       console.error("[payment POST] Cloudinary receipt upload failed:", err);
+      await Promise.all(uploadedReceipts.map((uploaded) => cloudinary.uploader.destroy(uploaded.publicId).catch(() => {})));
       return NextResponse.json({ error: "Failed to upload receipt. Please try again." }, { status: 500 });
     }
+    const receiptUrl = uploadedReceipts[0]?.url || "";
+    const receiptPublicId = uploadedReceipts[0]?.publicId || "";
+    const receiptUrls = uploadedReceipts.map((uploaded) => uploaded.url);
+    const receiptPublicIds = uploadedReceipts.map((uploaded) => uploaded.publicId);
 
     // Determine target status: preserve approved/active if already verified, otherwise pending verification
     const targetStatus = registration.status === "approved" || registration.status === "active"
@@ -261,6 +276,8 @@ export async function POST(
           referenceNumber,
           receiptUrl,
           receiptPublicId,
+          receiptUrls,
+          receiptPublicIds,
           uniformOrdered: uniformOrdered || false,
           lanyardOrdered: lanyardOrdered || false,
           welcomeKitOrdered: welcomeKitOrdered || false,
@@ -282,7 +299,7 @@ export async function POST(
       }
     );
     if (!saved.matchedCount) {
-      await cloudinary.uploader.destroy(receiptPublicId).catch(() => {});
+      await Promise.all(receiptPublicIds.map((publicId) => cloudinary.uploader.destroy(publicId).catch(() => {})));
       return NextResponse.json({ error: "Your slot reservation has expired. Renew it to continue." }, { status: 410 });
     }
 

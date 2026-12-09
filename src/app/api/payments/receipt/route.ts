@@ -28,7 +28,7 @@ export async function DELETE(request: Request) {
     }
 
     const { db } = await connectToDatabase();
-    let publicId = "";
+    const publicIds: string[] = [];
     let matched = false;
 
     if (type === "session") {
@@ -37,7 +37,7 @@ export async function DELETE(request: Request) {
         const collection = db.collection(collectionName);
         const result = await collection.updateOne(
           { _id: uid as any, sessionPayments: { $elemMatch: { id, receiptBase64: { $exists: true, $ne: "" } } } },
-          { $unset: { "sessionPayments.$[payment].receiptBase64": "", "sessionPayments.$[payment].receiptPublicId": "" } },
+          { $unset: { "sessionPayments.$[payment].receiptBase64": "", "sessionPayments.$[payment].receiptBase64List": "", "sessionPayments.$[payment].receiptPublicId": "" } },
           { arrayFilters: [{ "payment.id": id }] }
         );
         matched ||= result.matchedCount > 0;
@@ -46,7 +46,7 @@ export async function DELETE(request: Request) {
       for (const collectionName of ["parent_accounts", "accounts"]) {
         const result = await db.collection(collectionName).updateOne(
           { _id: uid as any, "renewalStatus.downpayment.receiptBase64": { $exists: true, $ne: "" } },
-          { $unset: { "renewalStatus.downpayment.receiptBase64": "", "renewalStatus.downpayment.receiptPublicId": "" } }
+          { $unset: { "renewalStatus.downpayment.receiptBase64": "", "renewalStatus.downpayment.receiptBase64List": "", "renewalStatus.downpayment.receiptPublicId": "" } }
         );
         matched ||= result.matchedCount > 0;
       }
@@ -59,19 +59,21 @@ export async function DELETE(request: Request) {
         const id = paymentId.slice(4);
         const registration = await registrations.findOne({ _id: registrationId, balancePayments: { $elemMatch: { id } } });
         const payment = (registration?.balancePayments || []).find((entry: any) => String(entry.id) === id);
-        if (payment?.receiptPublicId) publicId = String(payment.receiptPublicId);
+        if (Array.isArray(payment?.receiptPublicIds)) publicIds.push(...payment.receiptPublicIds.map(String));
+        else if (payment?.receiptPublicId) publicIds.push(String(payment.receiptPublicId));
         const result = await registrations.updateOne(
           { _id: registrationId, balancePayments: { $elemMatch: { id, receiptUrl: { $exists: true, $ne: "" } } } },
-          { $unset: { "balancePayments.$[payment].receiptUrl": "", "balancePayments.$[payment].receiptPublicId": "" } },
+          { $unset: { "balancePayments.$[payment].receiptUrl": "", "balancePayments.$[payment].receiptPublicId": "", "balancePayments.$[payment].receiptUrls": "", "balancePayments.$[payment].receiptPublicIds": "" } },
           { arrayFilters: [{ "payment.id": id }] }
         );
         matched = result.matchedCount > 0;
       } else {
         const registration = await registrations.findOne({ _id: registrationId });
-        if (registration?.receiptPublicId) publicId = String(registration.receiptPublicId);
+        if (Array.isArray(registration?.receiptPublicIds)) publicIds.push(...registration.receiptPublicIds.map(String));
+        else if (registration?.receiptPublicId) publicIds.push(String(registration.receiptPublicId));
         const result = await registrations.updateOne(
           { _id: registrationId, $or: [{ receiptUrl: { $exists: true, $ne: "" } }, { receiptBase64: { $exists: true, $ne: "" } }] },
-          { $unset: { receiptUrl: "", receiptBase64: "", receiptPublicId: "" } }
+          { $unset: { receiptUrl: "", receiptBase64: "", receiptPublicId: "", receiptUrls: "", receiptPublicIds: "" } }
         );
         matched = result.matchedCount > 0;
       }
@@ -79,14 +81,14 @@ export async function DELETE(request: Request) {
 
     if (!matched) return NextResponse.json({ error: "Receipt not found or already removed." }, { status: 404 });
 
-    if (publicId) {
+    await Promise.all(publicIds.map(async (publicId) => {
       try {
         await cloudinary.uploader.destroy(publicId, { resource_type: "image" });
       } catch (error) {
         // The payment record no longer exposes the image; report cleanup failure for follow-up.
         console.error("[payment receipt DELETE] Cloudinary cleanup failed:", error);
       }
-    }
+    }));
 
     try {
       await db.collection("audit_log").insertOne({
