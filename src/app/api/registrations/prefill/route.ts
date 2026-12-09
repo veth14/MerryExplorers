@@ -256,6 +256,7 @@ export async function GET(request: Request) {
 
     const pioneerSettingsDoc = await db.collection("settings").findOne({ _key: "pioneer_settings_v1" });
     const pioneerPrices = pioneerSettingsDoc?.pioneerPrices || {};
+    const upcomingPioneerPrices = pioneerSettingsDoc?.upcomingPioneerPrices || {};
     const pioneerPrice = pioneerSettingsDoc?.pioneerPrice ?? null;
 
     const prefillData = {
@@ -264,6 +265,7 @@ export async function GET(request: Request) {
       isNewFamily: false,
       isPioneer,
       pioneerPrices,
+      upcomingPioneerPrices,
       pioneerPrice,
       previousProgram,
       previousClassTime,

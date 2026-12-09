@@ -220,7 +220,9 @@ export default function RenewPage() {
           setEmergencyContact(d.emergencyContact);
           setPreviousProgram(d.previousProgram || "Trailblazer: Brave Explorer");
           if (d.isPioneer) setIsPioneer(true);
-          if (d.pioneerPrices) setPioneerPrices(d.pioneerPrices);
+          if (d.pioneerPrices || d.upcomingPioneerPrices) {
+            setPioneerPrices({ ...(d.pioneerPrices || {}), ...(d.upcomingPioneerPrices || {}) });
+          }
           if (d.alreadyRegistered && d.existingRegistrationId) {
             setDuplicateRegId(d.existingRegistrationId);
           }
@@ -237,8 +239,9 @@ export default function RenewPage() {
     fetch("/api/pioneer-families")
       .then((r) => r.json())
       .then((d) => {
-        if (d.pioneerPrices && Object.keys(d.pioneerPrices).length > 0) {
-          setPioneerPrices((prev) => ({ ...d.pioneerPrices, ...prev }));
+        if ((d.pioneerPrices && Object.keys(d.pioneerPrices).length > 0)
+          || (d.upcomingPioneerPrices && Object.keys(d.upcomingPioneerPrices).length > 0)) {
+          setPioneerPrices((prev) => ({ ...(d.pioneerPrices || {}), ...(d.upcomingPioneerPrices || {}), ...prev }));
         }
         if (parentInfo?.email && Array.isArray(d.families)) {
           const emailLower = parentInfo.email.toLowerCase().trim();

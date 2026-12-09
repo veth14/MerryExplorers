@@ -61,8 +61,12 @@ export default function PioneerFamiliesPage() {
   const [renewalFamilies, setRenewalFamilies] = useState<RenewalFamily[]>([]);
   const [directoryStudents, setDirectoryStudents] = useState<DirectoryStudent[]>([]);
   const [pioneerPrices, setPioneerPrices] = useState<Record<string, number>>({});
+  const [upcomingPioneerPrices, setUpcomingPioneerPrices] = useState<Record<string, number>>({});
   const [priceInputs, setPriceInputs] = useState<Record<string, string>>({});
+  const [upcomingPriceInputs, setUpcomingPriceInputs] = useState<Record<string, string>>({});
   const [savedPrices, setSavedPrices] = useState<Record<string, boolean>>({});
+  const [priceSchedule, setPriceSchedule] = useState<"current" | "upcoming">("upcoming");
+  const [upcomingAdventureLabel, setUpcomingAdventureLabel] = useState("Next Adventure");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [pricesOpen, setPricesOpen] = useState(false);
@@ -90,23 +94,34 @@ export default function PioneerFamiliesPage() {
 
   async function load() {
     try {
-      const [pioneerRes, renewalRes, studentRes] = await Promise.all([
+      const [pioneerRes, renewalRes, studentRes, settingsRes] = await Promise.all([
         fetch("/api/pioneer-families"),
         fetch("/api/renewals/families"),
         fetch("/api/students"),
+        fetch("/api/renewal-settings"),
       ]);
-      const [pioneerData, renewalData, studentData] = await Promise.all([
+      const [pioneerData, renewalData, studentData, settingsData] = await Promise.all([
         pioneerRes.json(),
         renewalRes.json(),
         studentRes.json(),
+        settingsRes.json(),
       ]);
       setPioneers(pioneerData.families || []);
       const prices = pioneerData.pioneerPrices || {};
-      if (Object.keys(prices).length > 0) {
-        setPioneerPrices(prices);
-        const inputs: Record<string, string> = {};
-        for (const k of Object.keys(prices)) inputs[k] = String(prices[k]);
-        setPriceInputs(inputs);
+      const upcomingPrices = pioneerData.upcomingPioneerPrices || {};
+      setPioneerPrices(prices);
+      setUpcomingPioneerPrices(upcomingPrices);
+      setPriceInputs(Object.fromEntries(Object.entries(prices).map(([key, value]) => [key, String(value)])));
+      setUpcomingPriceInputs(Object.fromEntries(Object.entries(upcomingPrices).map(([key, value]) => [key, String(value)])));
+      const masterSettings = Array.isArray(settingsData.programs)
+        ? settingsData.programs.find((entry: any) => entry.programKey === "Discovery Club: Curious Explorer")
+        : null;
+      if (masterSettings) {
+        const currentAdventure = Number(masterSettings.currentAdventure) || 2;
+        const currentYear = Number(masterSettings.currentAdventureYear) || Number(masterSettings.adventureStartDate?.slice(0, 4)) || 2026;
+        const nextYear = Number(masterSettings.nextAdventureStart?.slice(0, 4)) || currentYear;
+        const targetAdventure = nextYear > currentYear ? 1 : currentAdventure + 1;
+        setUpcomingAdventureLabel(`Adventure ${targetAdventure} · ${nextYear}`);
       }
       // /api/renewals/families returns { success, data: [...] }
       if (renewalData.data) setRenewalFamilies(renewalData.data);
@@ -178,7 +193,9 @@ export default function PioneerFamiliesPage() {
     ? filteredRenewal.map(f => ({ key: `renewal:${f._id}`, parentName: f.parentName, parentEmail: f.parentEmail, childName: f.childName, programName: f.previousProgram }))
     : registeredFamilies.map(f => ({ ...f, key: `student:${f.key}` }));
 
-  const configuredPriceCount = PROGRAMS.filter(program => Boolean(pioneerPrices[program.key])).length;
+  const activePriceMap = priceSchedule === "upcoming" ? upcomingPioneerPrices : pioneerPrices;
+  const activePriceInputs = priceSchedule === "upcoming" ? upcomingPriceInputs : priceInputs;
+  const activePriceCount = PROGRAMS.filter(program => Boolean(activePriceMap[program.key])).length;
 
   function openAdd() {
     setModalMode("add"); setEditId(null); setFParent(""); setFChild(""); setFEmail(""); setFEmail2("");
@@ -250,21 +267,30 @@ export default function PioneerFamiliesPage() {
   }
 
   async function handleSavePrice(programKey: string) {
-    const price = Number(priceInputs[programKey]);
-    if (!priceInputs[programKey] || isNaN(price) || price <= 0) { showToast("Enter a valid price", "error"); return; }
+    const inputs = priceSchedule === "upcoming" ? upcomingPriceInputs : priceInputs;
+    const prices = priceSchedule === "upcoming" ? upcomingPioneerPrices : pioneerPrices;
+    const price = Number(inputs[programKey]);
+    if (!inputs[programKey] || isNaN(price) || price <= 0) { showToast("Enter a valid price", "error"); return; }
     setSaving(true);
     try {
+      const updatedPrices = { ...prices, [programKey]: price };
       const res = await fetch("/api/pioneer-families", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pioneerPrices: { ...pioneerPrices, [programKey]: price } }),
+        body: JSON.stringify(priceSchedule === "upcoming"
+          ? { upcomingPioneerPrices: updatedPrices }
+          : { pioneerPrices: updatedPrices }),
       });
       const data = await res.json();
       if (data.ok) {
-        setPioneerPrices(prev => ({ ...prev, [programKey]: price }));
-        setSavedPrices(prev => ({ ...prev, [programKey]: true }));
-        setTimeout(() => setSavedPrices(prev => ({ ...prev, [programKey]: false })), 2000);
-        showToast("Price saved!");
+        if (priceSchedule === "upcoming") setUpcomingPioneerPrices(updatedPrices);
+        else setPioneerPrices(updatedPrices);
+        const savedKey = `${priceSchedule}:${programKey}`;
+        setSavedPrices(prev => ({ ...prev, [savedKey]: true }));
+        setTimeout(() => setSavedPrices(prev => ({ ...prev, [savedKey]: false })), 2000);
+        showToast(priceSchedule === "upcoming"
+          ? `Upcoming ${upcomingAdventureLabel} Pioneer rate saved. Current registrations are unchanged.`
+          : "Current Pioneer rate saved.");
       } else showToast(data.error || "Failed", "error");
     } catch { showToast("Failed", "error"); }
     finally { setSaving(false); }
@@ -320,9 +346,9 @@ export default function PioneerFamiliesPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span role="heading" aria-level={2} className="font-headline text-[17px] font-extrabold text-[#002f76]">Pioneer Prices per Program</span>
-                  <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#0033A0]">{configuredPriceCount} of {PROGRAMS.length} set</span>
+                  <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#0033A0]">{activePriceCount} of {PROGRAMS.length} set</span>
                 </div>
-                <p className="mt-0.5 text-[12px] text-slate-500">Configure special renewal rates for each program.</p>
+                <p className="mt-0.5 text-[12px] text-slate-500">Set separate current and upcoming renewal rates.</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
@@ -335,7 +361,23 @@ export default function PioneerFamiliesPage() {
             </div>
           </button>
 
-          <div id="pioneer-program-prices" className={`${pricesOpen ? "grid" : "hidden"} grid-cols-1 gap-4 border-t border-slate-100 bg-[#fbfcff] p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3`}>
+          <div id="pioneer-program-prices" className={`${pricesOpen ? "block" : "hidden"} border-t border-slate-100 bg-[#fbfcff] p-4 sm:p-5`}>
+            <div className="mb-4 rounded-2xl border border-blue-100 bg-white p-3 sm:p-4">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setPriceSchedule("current")} className={`rounded-xl px-4 py-2 text-[12px] font-bold transition ${priceSchedule === "current" ? "bg-[#0033A0] text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
+                  Current adventure rates
+                </button>
+                <button type="button" onClick={() => setPriceSchedule("upcoming")} className={`rounded-xl px-4 py-2 text-[12px] font-bold transition ${priceSchedule === "upcoming" ? "bg-[#0033A0] text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>
+                  Next registration · {upcomingAdventureLabel}
+                </button>
+              </div>
+              <p className="mt-2 text-[11.5px] leading-relaxed text-slate-600">
+                {priceSchedule === "upcoming"
+                  ? `These prices apply to new priority renewal forms for ${upcomingAdventureLabel}. Already submitted or enrolled registrations keep their saved price.`
+                  : "These are the active Pioneer rates for current registrations. Updating them can affect records that do not have a saved price."}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {PROGRAMS.map(prog => (
               <div key={prog.key} className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-[#f8faff] p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md sm:p-5">
                 <div className="absolute inset-x-0 top-0 h-1" style={{ background: prog.accent }} />
@@ -351,23 +393,25 @@ export default function PioneerFamiliesPage() {
                   </div>
                 </div>
                 <div className="mb-3 flex min-h-9 items-center justify-between gap-2 rounded-xl border border-slate-100 bg-white/80 px-3 py-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Current pioneer price</span>
-                  {pioneerPrices[prog.key] ? (
-                    <span className="text-[13px] font-extrabold" style={{ color: prog.color }}>₱{pioneerPrices[prog.key].toLocaleString()}</span>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">{priceSchedule === "upcoming" ? "Saved upcoming price" : "Current pioneer price"}</span>
+                  {activePriceMap[prog.key] ? (
+                    <span className="text-[13px] font-extrabold" style={{ color: prog.color }}>₱{activePriceMap[prog.key].toLocaleString()}</span>
                   ) : (
                     <span className="text-[11px] font-semibold text-slate-400">Not set</span>
                   )}
                 </div>
-                <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-slate-500" htmlFor={`pioneer-price-${prog.key}`}>Set pioneer price</label>
+                <label className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-wider text-slate-500" htmlFor={`pioneer-price-${priceSchedule}-${prog.key}`}>{priceSchedule === "upcoming" ? `Set ${upcomingAdventureLabel} price` : "Set current pioneer price"}</label>
                 <div className="flex items-center gap-2">
                   <div className="relative min-w-0 flex-1">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-extrabold text-[#002f76]">₱</span>
                     <input
-                      id={`pioneer-price-${prog.key}`}
+                      id={`pioneer-price-${priceSchedule}-${prog.key}`}
                       type="number"
                       min="1"
-                      value={priceInputs[prog.key] || ""}
-                      onChange={e => setPriceInputs(prev => ({ ...prev, [prog.key]: e.target.value }))}
+                      value={activePriceInputs[prog.key] || ""}
+                      onChange={e => priceSchedule === "upcoming"
+                        ? setUpcomingPriceInputs(prev => ({ ...prev, [prog.key]: e.target.value }))
+                        : setPriceInputs(prev => ({ ...prev, [prog.key]: e.target.value }))}
                       placeholder={`e.g. ${prog.regular - 100}`}
                       className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-8 pr-3 text-[13px] font-bold text-[#002f76] outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
                     />
@@ -375,13 +419,14 @@ export default function PioneerFamiliesPage() {
                   <button
                     onClick={() => handleSavePrice(prog.key)}
                     disabled={saving}
-                    className={`shrink-0 rounded-xl px-4 py-2.5 text-[12px] font-extrabold text-white shadow-sm transition-all disabled:cursor-not-allowed disabled:opacity-60 ${savedPrices[prog.key] ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[#0033A0] hover:bg-[#002f76]"}`}
+                    className={`shrink-0 rounded-xl px-4 py-2.5 text-[12px] font-extrabold text-white shadow-sm transition-all disabled:cursor-not-allowed disabled:opacity-60 ${savedPrices[`${priceSchedule}:${prog.key}`] ? "bg-emerald-600 hover:bg-emerald-700" : "bg-[#0033A0] hover:bg-[#002f76]"}`}
                   >
-                    {savedPrices[prog.key] ? "✓ Saved" : saving ? "Saving…" : "Save"}
+                    {savedPrices[`${priceSchedule}:${prog.key}`] ? "✓ Saved" : saving ? "Saving…" : "Save"}
                   </button>
                 </div>
               </div>
             ))}
+            </div>
           </div>
         </section>
 

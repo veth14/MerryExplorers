@@ -524,8 +524,12 @@ export async function POST(request: Request) {
         isPioneer = true;
         if (!customRate) {
           const pioneerSettingsDoc = await db.collection("settings").findOne({ _key: "pioneer_settings_v1" });
-          if (pioneerSettingsDoc?.pioneerPrices?.[program]) {
-            customRate = pioneerSettingsDoc.pioneerPrices[program];
+          const activePioneerRate = pioneerSettingsDoc?.pioneerPrices?.[program];
+          const upcomingPioneerRate = pioneerSettingsDoc?.upcomingPioneerPrices?.[program];
+          if (isRenewal && (upcomingPioneerRate || activePioneerRate)) {
+            customRate = upcomingPioneerRate || activePioneerRate;
+          } else if (activePioneerRate) {
+            customRate = activePioneerRate;
           } else if (pioneerSettingsDoc?.pioneerPrice) {
             customRate = pioneerSettingsDoc.pioneerPrice;
           }

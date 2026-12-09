@@ -84,6 +84,7 @@ export async function GET() {
       // Support both old single price and new per-program prices
       pioneerPrice: settings?.pioneerPrice ?? null,
       pioneerPrices: settings?.pioneerPrices ?? {},
+      upcomingPioneerPrices: settings?.upcomingPioneerPrices ?? {},
       updatedAt: settings?.updatedAt ?? null,
     });
   } catch (err) {
@@ -100,6 +101,23 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { db } = await connectToDatabase();
+
+    // Upcoming rates are reserved for future priority renewal submissions.
+    // Keep the active map separate so changing next-cycle rates cannot reprice
+    // currently enrolled registrations.
+    if ("upcomingPioneerPrices" in body) {
+      const prices = body.upcomingPioneerPrices as Record<string, number>;
+      for (const v of Object.values(prices)) {
+        if (typeof v !== "number" || v <= 0) return NextResponse.json({ error: "Invalid price value" }, { status: 400 });
+      }
+      const setDoc = { _key: PIONEER_SETTINGS_KEY, upcomingPioneerPrices: prices, updatedAt: new Date().toISOString() };
+      await db.collection("settings").updateOne(
+        { _key: PIONEER_SETTINGS_KEY },
+        { $set: setDoc },
+        { upsert: true }
+      );
+      return NextResponse.json({ ok: true, upcomingPioneerPrices: prices });
+    }
 
     // Per-program prices object: { "curious-explorer": 4295, "creative-explorer": 4820 }
     if ("pioneerPrices" in body) {
