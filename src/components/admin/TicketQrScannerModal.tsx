@@ -384,7 +384,7 @@ export function TicketQrScannerModal({
       return;
     }
 
-    let secondsLeft = 5;
+    let secondsLeft = 3;
     setNextScanSeconds(secondsLeft);
     const timer = window.setInterval(() => {
       secondsLeft -= 1;
