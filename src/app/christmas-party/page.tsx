@@ -16,6 +16,7 @@ type PassSummary = {
   eventDate: string;
   eventTime: string;
   eventVenue: string;
+  eventAddress: string;
   saleStartDate: string;
   salesOpen: boolean;
   underDevelopment?: boolean;
@@ -541,6 +542,9 @@ export default function ChristmasPartyPassPage() {
                   </p>
                   <p className="text-[12px] font-medium text-[#3d5a99]">
                     📍 {summary.eventVenue}
+                  </p>
+                  <p className="text-[12px] font-medium text-[#3d5a99] pl-5">
+                    {summary.eventAddress}
                   </p>
                 </div>
 

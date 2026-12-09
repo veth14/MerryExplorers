@@ -25,6 +25,7 @@ type AdminSummary = {
   eventDate: string;
   eventTime: string;
   eventVenue: string;
+  eventAddress: string;
   saleStartDate: string;
   salesOpen: boolean;
   underDevelopment?: boolean;
@@ -1961,6 +1962,7 @@ function SettingsModal({
   const [maxPassesPerFamily, setMaxPassesPerFamily] = useState(String(summary.maxPassesPerFamily || 2));
   const [eventTime, setEventTime] = useState(summary.eventTime || "");
   const [eventVenue, setEventVenue] = useState(summary.eventVenue || "");
+  const [eventAddress, setEventAddress] = useState(summary.eventAddress || "Vicas Market, Camarin Road, Barangay 173, Caloocan City, Metro Manila");
   const [saleStartDate, setSaleStartDate] = useState(summary.saleStartDate || "2026-12-07");
 
   return (
@@ -1983,6 +1985,7 @@ function SettingsModal({
               maxPassesPerFamily: Number(maxPassesPerFamily),
               eventTime,
               eventVenue,
+              eventAddress,
               saleStartDate,
             });
           }}
@@ -2079,6 +2082,20 @@ function SettingsModal({
               onChange={(e) => setEventVenue(e.target.value)}
               className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-semibold text-[#002f76]"
             />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
+              Dec 19 Party Address
+            </label>
+            <input
+              type="text"
+              value={eventAddress}
+              onChange={(e) => setEventAddress(e.target.value)}
+              placeholder="Street, barangay, city, and region"
+              className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-semibold text-[#002f76]"
+            />
+            <p className="mt-1 text-[11px] text-[#64748b]">Printed on tickets and included in confirmation emails.</p>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

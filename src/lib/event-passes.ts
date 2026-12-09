@@ -12,6 +12,7 @@ export const ADV3_PASS_PRICE = 550;
 export const REGULAR_PASS_PRICE = 600;
 export const CHRISTMAS_SALE_START_DATE = "2026-12-07";
 export const CHRISTMAS_EVENT_DATE = "2026-12-19";
+export const DEFAULT_CHRISTMAS_EVENT_ADDRESS = "Vicas Market, Camarin Road, Barangay 173, Caloocan City, Metro Manila";
 export const CHRISTMAS_PARTY_MESSENGER_URL = "https://m.me/61588889372224";
 
 export const SUPPORTED_PASS_METHODS = ["gcash", "bpi", "mari-bank"] as const;
@@ -46,6 +47,7 @@ export interface ChristmasPassSettings {
   eventDate: string;
   eventTime: string;
   eventVenue: string;
+  eventAddress: string;
   saleStartDate: string;
   salesOpen: boolean;
   underDevelopment?: boolean;
@@ -201,7 +203,8 @@ export async function ensureChristmasPassSettings(db: Db): Promise<ChristmasPass
         eventTitle: "Merry Explorers Christmas Party",
         eventDate: CHRISTMAS_EVENT_DATE,
         eventTime: "To be announced",
-        eventVenue: "Merry Explorers Center, 2nd floor, Starla 88 Bldg., Camarin Road, Caloocan",
+        eventVenue: "McDonald's Vicas Camarin",
+        eventAddress: DEFAULT_CHRISTMAS_EVENT_ADDRESS,
         saleStartDate: CHRISTMAS_SALE_START_DATE,
         salesOpen: true,
         underDevelopment: true,
@@ -828,7 +831,8 @@ export function buildPassConfirmationEmailHtml(
   const origin = (appOrigin || getPublicAppOrigin()).replace(/\/$/, "");
   const eventTitle = settings.eventTitle || "Merry Explorers Christmas Party";
   const eventTime = settings.eventTime || "To be announced";
-  const eventVenue = settings.eventVenue || "Merry Explorers Center, Caloocan";
+  const eventVenue = settings.eventVenue || "McDonald's Vicas Camarin";
+  const eventAddress = settings.eventAddress || DEFAULT_CHRISTMAS_EVENT_ADDRESS;
   const emailBundle = order.emailBundle;
   const isComplimentary = Boolean(
     order.isComplimentary || order.pricingTier === "adventure3_free" || order.pricingTier === "complimentary"
@@ -933,6 +937,7 @@ export function buildPassConfirmationEmailHtml(
         ["Event", `${eventTitle} (December 19, 2026)`],
         ["Time", eventTime],
         ["Venue", eventVenue],
+        ["Address", eventAddress],
         ["Passes Included", `${emailBundle.paidCount} purchased + ${emailBundle.complimentaryCount} complimentary (${order.attendees.length} total)`],
         ["Payment Method", emailBundle.paymentMethods.map((method) => METHOD_LABELS[method] || method.toUpperCase()).join(", ") || "—"],
         ["Reference No.", emailBundle.referenceNumbers.join(", ") || "—"],
@@ -944,6 +949,7 @@ export function buildPassConfirmationEmailHtml(
         ["Event", `${eventTitle} (December 19, 2026)`],
         ["Time", eventTime],
         ["Venue", eventVenue],
+        ["Address", eventAddress],
         ["Pass Package", tierLabel],
         ["Included Passes", `${order.quantity} Pass${order.quantity > 1 ? "es" : ""}`],
         ["Fee", isCustomComp ? "FREE (Complimentary)" : `FREE (Included with ${enrollmentName} Enrollment)`],
@@ -953,6 +959,7 @@ export function buildPassConfirmationEmailHtml(
         ["Event", `${eventTitle} (December 19, 2026)`],
         ["Time", eventTime],
         ["Venue", eventVenue],
+        ["Address", eventAddress],
         ["Pass Rate", tierLabel],
         ["Passes Issued", `${order.quantity} Merry Family Celebration Pass${order.quantity > 1 ? "es" : ""}`],
         ["Payment Method", METHOD_LABELS[order.paymentMethod] || order.paymentMethod.toUpperCase()],
@@ -1060,7 +1067,7 @@ export function buildPassConfirmationEmailHtml(
             <td style="background:#f8faff;border-top:2px dashed #ffd84d;padding:18px 28px;text-align:center;">
               <p style="margin:0;font-size:12px;color:#64748b;line-height:1.6;">
                 <strong style="color:#0033A0;">Merry Explorers Playgroup &amp; Learning Center</strong><br/>
-                📍 ${esc(eventVenue)}
+                📍 ${esc(eventVenue)}<br/>${esc(eventAddress)}
               </p>
             </td>
           </tr>
@@ -1074,9 +1081,12 @@ export function buildPassConfirmationEmailHtml(
 }
 
 export function buildPassReceiptAckEmailHtml(
-  order: ChristmasPassOrder
+  order: ChristmasPassOrder,
+  settings?: ChristmasPassSettings
 ): string {
   const names = order.attendees.map((a) => esc(a.fullName)).join(", ");
+  const eventVenue = settings?.eventVenue || "McDonald's Vicas Camarin";
+  const eventAddress = settings?.eventAddress || DEFAULT_CHRISTMAS_EVENT_ADDRESS;
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8" /></head>
@@ -1097,6 +1107,9 @@ export function buildPassReceiptAckEmailHtml(
           </div>
           <p style="margin:0;font-size:12.5px;color:#64748b;line-height:1.6;">
             Reminder: All Christmas Party passes are <strong>non-refundable</strong> and <strong>non-transferable</strong>. Valid ID matching the registered name will be required at the venue on December 19, 2026.
+          </p>
+          <p style="margin:12px 0 0;font-size:12.5px;color:#334155;line-height:1.6;text-align:center;">
+            <strong>Venue:</strong> ${esc(eventVenue)}<br/><strong>Address:</strong> ${esc(eventAddress)}
           </p>
           <p style="margin:18px 0 0;text-align:center;">
             <a href="${CHRISTMAS_PARTY_MESSENGER_URL}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 20px;border-radius:10px;background:#0866ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Message us on Facebook</a>

@@ -34,6 +34,7 @@ export type VirtualTicketData = {
     eventDate: string;
     eventTime: string;
     eventVenue: string;
+    eventAddress: string;
   };
 };
 
@@ -476,6 +477,7 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
                     <p className="font-bold text-[#0b2a82]">📅 Saturday, December 19, 2026</p>
                     <p className="font-semibold text-[#3d5a99]">⏰ {ticket.event.eventTime}</p>
                     <p className="font-semibold text-[#3d5a99] leading-snug">📍 {ticket.event.eventVenue}</p>
+                    <p className="font-medium text-[#3d5a99] leading-snug pl-5">{ticket.event.eventAddress}</p>
                   </div>
 
                   <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-4 space-y-1.5 text-rose-900">

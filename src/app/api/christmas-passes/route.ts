@@ -11,6 +11,7 @@ import {
   buildPassConfirmationEmail,
   buildPassReceiptAckEmailHtml,
   CHRISTMAS_EVENT_KEY,
+  DEFAULT_CHRISTMAS_EVENT_ADDRESS,
   CHRISTMAS_SALE_START_DATE,
   CHRISTMAS_SETTINGS_KEY,
   type ChristmasPassOrder,
@@ -366,7 +367,8 @@ export async function GET(request: Request) {
             eventTime: settings.eventTime || "To be announced",
             eventVenue:
               settings.eventVenue ||
-              "Merry Explorers Center, 2nd floor, Starla 88 Bldg., Camarin Road, Caloocan",
+              "McDonald's Vicas Camarin",
+            eventAddress: settings.eventAddress || DEFAULT_CHRISTMAS_EVENT_ADDRESS,
             saleStartDate,
             salesOpen: Boolean(settings.salesOpen),
             underDevelopment,
@@ -441,7 +443,8 @@ export async function GET(request: Request) {
       eventTime: settings.eventTime || "To be announced",
       eventVenue:
         settings.eventVenue ||
-        "Merry Explorers Center, 2nd floor, Starla 88 Bldg., Camarin Road, Caloocan",
+        "McDonald's Vicas Camarin",
+      eventAddress: settings.eventAddress || DEFAULT_CHRISTMAS_EVENT_ADDRESS,
       saleStartDate,
       salesOpen: Boolean(settings.salesOpen),
       underDevelopment,
@@ -1087,7 +1090,7 @@ export async function POST(request: Request) {
       ackEmailSent = await sendChristmasPassEmail({
         to: cleanEmail,
         subject: `Receipt Received (${orderCode}) — Merry Explorers Merry Family Celebration Pass`,
-        html: buildPassReceiptAckEmailHtml({ ...newOrder, _id: insertRes.insertedId }),
+        html: buildPassReceiptAckEmailHtml({ ...newOrder, _id: insertRes.insertedId }, settings),
       });
     } catch (mailErr) {
       console.error("[christmas-passes POST] Ack email failed:", mailErr);

@@ -107,6 +107,9 @@ export async function PATCH(request: Request) {
     if (typeof body.eventVenue === "string" && body.eventVenue.trim()) {
       updates.eventVenue = body.eventVenue.trim();
     }
+    if (typeof body.eventAddress === "string") {
+      updates.eventAddress = body.eventAddress.trim();
+    }
     if (typeof body.saleStartDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.saleStartDate)) {
       updates.saleStartDate = body.saleStartDate;
     }

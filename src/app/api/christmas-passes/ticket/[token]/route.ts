@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import {
   CHRISTMAS_EVENT_KEY,
+  DEFAULT_CHRISTMAS_EVENT_ADDRESS,
   ensureChristmasPassSettings,
   type ChristmasPassOrder,
 } from "@/lib/event-passes";
@@ -128,7 +129,8 @@ export async function GET(
             eventTime: settings.eventTime || "To be announced",
             eventVenue:
               settings.eventVenue ||
-              "Merry Explorers Center, 2nd floor, Starla 88 Bldg., Camarin Road, Caloocan",
+              "McDonald's Vicas Camarin",
+            eventAddress: settings.eventAddress || DEFAULT_CHRISTMAS_EVENT_ADDRESS,
           },
         },
       },
