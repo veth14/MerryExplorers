@@ -1337,6 +1337,8 @@ function IssuePassesModal({
   const [mode, setMode] = useState<"complimentary" | "paid">("complimentary");
   const [complimentarySource, setComplimentarySource] = useState<"ballet" | "adventure3" | "custom">("ballet");
   const [selectedFamilyId, setSelectedFamilyId] = useState("");
+  const [familySearch, setFamilySearch] = useState("");
+  const [familyPickerOpen, setFamilyPickerOpen] = useState(false);
   const [attendees, setAttendees] = useState<IssueAttendeeInput[]>(() =>
     buildDefaultComplimentaryAttendees("ballet")
   );
@@ -1360,6 +1362,13 @@ function IssuePassesModal({
 
   const adv3Price = summary?.adv3Price ?? 550;
   const regularPrice = summary?.regularPrice ?? 600;
+  const selectedFamily = enrolledFamilies.find((family) => family.id === selectedFamilyId);
+  const filteredFamilies = enrolledFamilies.filter((family) => {
+    const query = familySearch.trim().toLowerCase();
+    if (!query) return true;
+    return [family.childName, family.parentName, family.email, family.phone, family.program, family.adventureNumber ? `adventure ${family.adventureNumber}` : ""]
+      .some((value) => value.toLowerCase().includes(query));
+  });
   const resolvedUnitPrice =
     mode === "complimentary"
       ? 0
@@ -1373,7 +1382,13 @@ function IssuePassesModal({
   function applyFamilyPick(familyId: string) {
     setSelectedFamilyId(familyId);
     const fam = enrolledFamilies.find((f) => f.id === familyId);
-    if (!fam) return;
+    if (!fam) {
+      setFamilySearch("");
+      setFamilyPickerOpen(false);
+      return;
+    }
+    setFamilySearch(fam.childName);
+    setFamilyPickerOpen(false);
     let nextSource = complimentarySource;
     if (fam.program.toLowerCase() === "ballet") {
       nextSource = "ballet";
@@ -1630,24 +1645,59 @@ function IssuePassesModal({
             </div>
           )}
 
-          {/* Optional Student Auto-fill Picker */}
+          {/* Optional Searchable Student Auto-fill Picker */}
           {enrolledFamilies.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-[#f8faff] p-3">
               <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
-                Quick-fill from Enrolled Students (optional)
+                Find an Enrolled Student (optional)
               </label>
-              <select
-                value={selectedFamilyId}
-                onChange={(e) => applyFamilyPick(e.target.value)}
-                className="w-full rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-[12.5px] font-semibold text-[#002f76]"
-              >
-                <option value="">— Type attendee names manually or select a student —</option>
-                {enrolledFamilies.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.childName} ({f.program || "Student"}{f.adventureNumber ? ` · Adv ${f.adventureNumber}` : ""}) — Guardian: {f.parentName || "—"}
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <input
+                  type="search"
+                  value={familySearch}
+                  onFocus={() => setFamilyPickerOpen(true)}
+                  onChange={(event) => {
+                    setFamilySearch(event.target.value);
+                    setSelectedFamilyId("");
+                    setFamilyPickerOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setFamilyPickerOpen(false);
+                  }}
+                  placeholder="Search by student, parent, email, or program…"
+                  aria-label="Search enrolled students"
+                  aria-expanded={familyPickerOpen}
+                  className="w-full rounded-lg border border-[#cbd5e1] bg-white px-3 py-2 text-[12.5px] font-semibold text-[#002f76] outline-none focus:border-[#0033A0] focus:ring-2 focus:ring-blue-100"
+                />
+                {familyPickerOpen && (
+                  <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                    {filteredFamilies.length ? filteredFamilies.map((family) => (
+                      <button
+                        key={family.id}
+                        type="button"
+                        onClick={() => applyFamilyPick(family.id)}
+                        className="flex w-full flex-col rounded-lg px-3 py-2 text-left hover:bg-blue-50 focus:bg-blue-50 focus:outline-none"
+                      >
+                        <span className="text-[12.5px] font-bold text-[#002f76]">{family.childName}</span>
+                        <span className="text-[11px] text-slate-500">
+                          {family.program || "Student"}{family.adventureNumber ? ` · Adventure ${family.adventureNumber}` : ""} · Parent: {family.parentName || "—"}{family.email ? ` · ${family.email}` : ""}
+                        </span>
+                      </button>
+                    )) : (
+                      <p className="px-3 py-4 text-center text-xs text-slate-500">No enrolled students match that search.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-500">
+                Selecting a family links the pass to their registration. With matching verified paid passes, Adventure 3 complimentary passes appear together in the family ticket wallet and combined email; they remain a separate pass order in admin.
+              </p>
+              {selectedFamily && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-white px-3 py-2 text-[11px]">
+                  <span className="text-slate-600">Linked family: <strong className="text-[#002f76]">{selectedFamily.childName}</strong> · {selectedFamily.parentName || "Parent not listed"}</span>
+                  <button type="button" onClick={() => applyFamilyPick("")} className="shrink-0 font-bold text-blue-700 hover:underline">Clear</button>
+                </div>
+              )}
             </div>
           )}
 
