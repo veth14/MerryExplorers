@@ -19,10 +19,12 @@ export function ClassCapacityTracker() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [target, setTarget] = useState<"current" | "upcoming">("current");
 
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch("/api/registrations/slots", { cache: "no-store" });
+      const query = target === "upcoming" ? "?target=upcoming" : "";
+      const response = await fetch(`/api/registrations/slots${query}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok || !result.success) {
         throw new Error(result.error || "Could not load class capacity.");
@@ -35,7 +37,7 @@ export function ClassCapacityTracker() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [target]);
 
   useEffect(() => {
     void refresh();
@@ -56,11 +58,27 @@ export function ClassCapacityTracker() {
           <div>
             <h2 className="font-headline text-[15px] font-extrabold text-[#002f76]">Class Size &amp; Session Tracker</h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Current-cycle sign-ups from new families and renewals. Expired reservations and previous adventures are excluded; each child counts once per session.
+              {target === "upcoming" ? "Next adventure sign-ups from new families and renewals." : "Current-cycle sign-ups from new families and renewals."} Expired reservations and previous adventures are excluded; each child counts once per session.
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-[11px] font-bold">
+        <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] font-bold">
+          <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-1">
+            {([
+              ["current", "Current adventure"],
+              ["upcoming", "Next adventure"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setTarget(value)}
+                aria-pressed={target === value}
+                className={`rounded-lg px-3 py-1.5 transition ${target === value ? "bg-[#003b95] text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <span className="rounded-xl border border-orange-200 bg-orange-50 px-2.5 py-1 text-orange-700">⚠️ Below Min (&lt;{MIN_STUDENTS_PER_SESSION})</span>
           <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-700">✓ Proceeding ({MIN_STUDENTS_PER_SESSION}+)</span>
           <button
@@ -132,7 +150,7 @@ export function ClassCapacityTracker() {
           </div>
         )}
         <p className="mt-3 text-right text-[10px] text-slate-400">
-          {updatedAt ? `Updated ${updatedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every minute` : "Live capacity"}
+          {updatedAt ? `${target === "upcoming" ? "Next adventure" : "Current adventure"} · Updated ${updatedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · refreshes every minute` : "Live capacity"}
         </p>
       </div>
     </section>
