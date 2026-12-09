@@ -13,12 +13,19 @@ type TicketAttendeeSummary = {
   role?: "student" | "guardian" | "adult_guest" | null;
   ticketNumber: string | null;
   ticketToken: string;
+  passSource?: "paid" | "complimentary";
+  passSourceLabel?: string;
+  passOrderCode?: string;
+  passPricingTier?: string;
+  passUnitPrice?: number;
+  passComplimentarySource?: string | null;
   checkedIn: boolean;
   checkedInAt: string | null;
 };
 
 type TicketOrderPayload = VirtualTicketData & {
   attendees?: TicketAttendeeSummary[];
+  orderCodes?: string[];
 };
 
 export default function ChristmasPartyVirtualTicketPage() {
@@ -88,6 +95,13 @@ export default function ChristmasPartyVirtualTicketPage() {
     return {
       ...ticketPayload,
       attendee: selectedAttendee,
+      orderCode: selectedAttendee.passOrderCode || ticketPayload.orderCode,
+      isComplimentary: selectedAttendee.passSource
+        ? selectedAttendee.passSource === "complimentary"
+        : ticketPayload.isComplimentary,
+      complimentarySource: selectedAttendee.passComplimentarySource ?? ticketPayload.complimentarySource,
+      pricingTier: selectedAttendee.passPricingTier || ticketPayload.pricingTier,
+      unitPrice: selectedAttendee.passUnitPrice ?? ticketPayload.unitPrice,
     };
   }, [ticketPayload, allTickets, activeIndex]);
 
@@ -100,6 +114,9 @@ export default function ChristmasPartyVirtualTicketPage() {
   }
 
   const hasMultiple = allTickets.length > 1;
+  const hasFamilyBundle = (ticketPayload?.orderCodes?.length || 0) > 1;
+  const familyFreeCount = allTickets.filter((ticket) => ticket.passSource === "complimentary").length;
+  const familyPaidCount = allTickets.filter((ticket) => ticket.passSource === "paid").length;
   const scannedTimeFormatted = activeTicketData?.attendee.checkedInAt
     ? new Date(activeTicketData.attendee.checkedInAt).toLocaleString("en-PH", {
         month: "short",
@@ -218,7 +235,7 @@ export default function ChristmasPartyVirtualTicketPage() {
               <div className="w-full max-w-[430px] rounded-[24px] border-3 border-[#0b2a82] bg-white/95 p-3.5 shadow-[0_6px_0_rgba(11,42,130,0.2)] space-y-2.5 print:hidden">
                 <div className="flex items-center justify-between gap-2 px-1">
                   <span className="text-[11px] font-black uppercase tracking-wider text-[#0b2a82]">
-                    🎟️ Choose Pass ({allTickets.length} in Order {activeTicketData.orderCode})
+                    🎟️ Choose Pass ({allTickets.length} {hasFamilyBundle ? "family passes" : `in Order ${activeTicketData.orderCode}`})
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -244,6 +261,12 @@ export default function ChristmasPartyVirtualTicketPage() {
                     </button>
                   </div>
                 </div>
+
+                {hasFamilyBundle && (
+                  <p className="px-1 text-[10px] font-extrabold text-[#3d5a99]">
+                    {familyFreeCount} FREE · ADVENTURE 3 <span className="mx-1 text-slate-300">|</span> {familyPaidCount} PAID · ADDITIONAL PASSES
+                  </p>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {allTickets.map((item, idx) => {
@@ -272,6 +295,15 @@ export default function ChristmasPartyVirtualTicketPage() {
                             {item.role === "guardian" && (
                               <span className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-black text-sky-800 uppercase">
                                 👨‍👩‍👧 Guardian
+                              </span>
+                            )}
+                            {item.passSourceLabel && (
+                              <span className={`rounded px-1.5 py-0.5 text-[8px] font-black uppercase ${
+                                item.passSource === "complimentary"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-blue-100 text-blue-800"
+                              }`}>
+                                {item.passSourceLabel}
                               </span>
                             )}
                           </div>

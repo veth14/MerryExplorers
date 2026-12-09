@@ -40,15 +40,58 @@ export async function GET(
       return NextResponse.json({ error: "Ticket attendee not found" }, { status: 404 });
     }
 
-    const mappedAttendees = order.attendees.map((att) => ({
-      id: att.id,
-      fullName: att.fullName,
-      role: att.role || null,
-      ticketNumber: att.ticketNumber,
-      ticketToken: att.ticketToken || "",
-      checkedIn: Boolean(att.checkedIn),
-      checkedInAt: att.checkedInAt || null,
-    }));
+    let walletOrders = [order];
+    const registrationId = String(order.familyClaim?.matchedRegistrationId || "");
+    const isAdventure3FreeOrder = (candidate: ChristmasPassOrder) =>
+      candidate.pricingTier === "adventure3_free" || candidate.complimentarySource === "adventure3";
+    const isComplimentaryOrder = (candidate: ChristmasPassOrder) => Boolean(
+      candidate.isComplimentary || candidate.pricingTier === "adventure3_free" || candidate.pricingTier === "complimentary"
+    );
+
+    if (order.status === "verified" && registrationId && (!order.isComplimentary || isAdventure3FreeOrder(order))) {
+      const familyOrders = (await db.collection("event_passes").find({
+        eventKey: CHRISTMAS_EVENT_KEY,
+        status: "verified",
+        "familyClaim.matchedRegistrationId": registrationId,
+      }).toArray()) as unknown as ChristmasPassOrder[];
+      const eligibleOrders = familyOrders.filter((candidate) =>
+        isAdventure3FreeOrder(candidate) || !isComplimentaryOrder(candidate)
+      );
+      if (
+        eligibleOrders.some(isAdventure3FreeOrder) &&
+        eligibleOrders.some((candidate) => !isComplimentaryOrder(candidate))
+      ) {
+        walletOrders = eligibleOrders;
+      }
+    }
+
+    const mappedAttendees = walletOrders.flatMap((walletOrder) => {
+      const complimentary = isComplimentaryOrder(walletOrder);
+      const sourceLabel = complimentary
+        ? walletOrder.complimentarySource === "adventure3" || walletOrder.pricingTier === "adventure3_free"
+          ? "FREE · ADVENTURE 3"
+          : walletOrder.complimentarySource === "ballet"
+          ? "FREE · BALLET"
+          : "FREE · COMPLIMENTARY"
+        : `PAID · ADDITIONAL PASS · ₱${Number(walletOrder.unitPrice || 0).toLocaleString("en-PH")}`;
+      return walletOrder.attendees.map((att) => ({
+        id: att.id,
+        fullName: att.fullName,
+        role: att.role || null,
+        ticketNumber: att.ticketNumber,
+        ticketToken: att.ticketToken || "",
+        checkedIn: Boolean(att.checkedIn),
+        checkedInAt: att.checkedInAt || null,
+        passSource: complimentary ? "complimentary" : "paid",
+        passSourceLabel: sourceLabel,
+        passOrderCode: walletOrder.orderCode,
+        passPricingTier: walletOrder.pricingTier,
+        passUnitPrice: walletOrder.unitPrice,
+        passComplimentarySource: walletOrder.complimentarySource || null,
+      }));
+    });
+    const activeAttendee = mappedAttendees.find((att) => att.ticketToken.toLowerCase() === cleanToken);
+    const orderCodes = [...new Set(walletOrders.map((walletOrder) => walletOrder.orderCode))];
 
     return NextResponse.json(
       {
@@ -66,7 +109,8 @@ export async function GET(
           pricingTier: order.pricingTier,
           unitPrice: order.unitPrice,
           reviewNote: order.status === "voided" || order.status === "rejected" ? order.reviewNote || null : null,
-          attendee: {
+          orderCodes,
+          attendee: activeAttendee || {
             id: attendee.id,
             fullName: attendee.fullName,
             role: attendee.role || null,
@@ -74,6 +118,8 @@ export async function GET(
             ticketToken: attendee.ticketToken,
             checkedIn: Boolean(attendee.checkedIn),
             checkedInAt: attendee.checkedInAt || null,
+            passSource: isComplimentaryOrder(order) ? "complimentary" : "paid",
+            passSourceLabel: isComplimentaryOrder(order) ? "FREE · COMPLIMENTARY" : "PAID · ADDITIONAL PASS",
           },
           attendees: mappedAttendees,
           event: {

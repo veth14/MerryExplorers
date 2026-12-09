@@ -19,9 +19,16 @@ export type VirtualTicketData = {
     role?: "student" | "guardian" | "adult_guest" | null;
     ticketNumber: string | null;
     ticketToken: string;
+    passSource?: "paid" | "complimentary";
+    passSourceLabel?: string;
+    passOrderCode?: string;
+    passPricingTier?: string;
+    passUnitPrice?: number;
+    passComplimentarySource?: string | null;
     checkedIn: boolean;
     checkedInAt: string | null;
   };
+  orderCodes?: string[];
   event: {
     eventTitle: string;
     eventDate: string;
@@ -299,7 +306,7 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
                   )}
 
                   <span className="rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-[10.5px] font-extrabold text-white">
-                    {ticket.pricingTier === "adventure3_free" || ticket.pricingTier === "complimentary" || ticket.isComplimentary
+                    {ticket.attendee.passSourceLabel || (ticket.pricingTier === "adventure3_free" || ticket.pricingTier === "complimentary" || ticket.isComplimentary
                       ? ticket.attendee.role === "student"
                         ? "🎓 Student · Free"
                         : ticket.attendee.role === "guardian"
@@ -307,7 +314,7 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
                         : "🎁 Complimentary · Free"
                       : ticket.pricingTier === "adventure3"
                       ? `Adv 3 Family · ₱${ticket.unitPrice}`
-                      : `Guest Pass · ₱${ticket.unitPrice}`}
+                      : `Guest Pass · ₱${ticket.unitPrice}`)}
                   </span>
                 </div>
               </div>
@@ -327,7 +334,17 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
               <div ref={ticketBodyRef} className="px-6 py-4 flex-1 flex flex-col items-center justify-between text-center gap-3">
                 <div className="w-full space-y-1">
                   <p className="text-[10.5px] font-black uppercase tracking-[0.14em] text-[#3d5a99]">
-                    {ticket.attendee.role === "student"
+                    {ticket.attendee.passSource === "complimentary"
+                      ? ticket.attendee.passComplimentarySource === "ballet"
+                        ? ticket.attendee.role === "guardian" ? "Complimentary Ballet Guardian" : "Complimentary Ballet Guest"
+                        : ticket.attendee.passComplimentarySource === "custom"
+                        ? "Complimentary Guest Pass"
+                        : ticket.attendee.role === "student"
+                        ? "Complimentary Adventure 3 Student"
+                        : ticket.attendee.role === "guardian"
+                        ? "Complimentary Adventure 3 Guardian"
+                        : "Complimentary Adventure 3 Guest"
+                      : ticket.attendee.role === "student"
                       ? "Enrolled Adventure 3 Student"
                       : ticket.attendee.role === "guardian"
                       ? ticket.complimentarySource === "ballet"
@@ -442,7 +459,7 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
                     Pass Details &amp; Gate Rules
                   </p>
                   <p className="text-[16px] font-black text-[#0b2a82]">
-                    {ticket.attendee.ticketNumber || ticket.orderCode}
+                    {ticket.attendee.ticketNumber || ticket.attendee.passOrderCode || ticket.orderCode}
                   </p>
                 </div>
                 <span className="text-2xl">🎄</span>
@@ -485,7 +502,7 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
 
                   <div className="flex items-center justify-between text-[12px] font-bold text-[#3d5a99] px-1">
                     <span>Order Code:</span>
-                    <span className="font-mono text-[#0b2a82]">{ticket.orderCode}</span>
+                    <span className="font-mono text-[#0b2a82]">{ticket.attendee.passOrderCode || ticket.orderCode}</span>
                   </div>
                 </div>
               </div>
@@ -520,7 +537,7 @@ export function VirtualTicket3D({ ticket, animateOnArrival = false, kioskMode = 
         {qrDataUrl && !isVoided && (
           <a
             href={qrDataUrl}
-            download={`${ticket.attendee.ticketNumber || ticket.orderCode}-QR.png`}
+            download={`${ticket.attendee.ticketNumber || ticket.attendee.passOrderCode || ticket.orderCode}-QR.png`}
             className="inline-flex items-center gap-2 rounded-2xl bg-[#ffd23f] border-3 border-[#0b2a82] px-4 py-2.5 text-[13px] font-black text-[#0b2a82] shadow-[0_4px_0_#0b2a82] hover:bg-[#ffe066] active:translate-y-0.5 transition-all"
           >
             <span>⬇️</span>
