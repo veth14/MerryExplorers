@@ -208,7 +208,17 @@ export default function RenewalsPage() {
       shouldRetryOnError: false,
       onSuccess: ({ pData, rData, fData }) => {
         if (pData?.success) {
-          const availablePeriods = pData.data || [];
+          const configuredTarget = pData.configuredTarget || {};
+          const availablePeriods = (pData.data || []).map((period: any) => {
+            if (Number(period.targetAdventureYear)) return period;
+            const targetAdventure = Number(period.targetAdventure);
+            const inferredYear = targetAdventure === Number(configuredTarget.currentAdventure)
+              ? Number(configuredTarget.currentAdventureYear)
+              : targetAdventure === Number(configuredTarget.targetAdventure)
+                ? Number(configuredTarget.targetAdventureYear)
+                : null;
+            return inferredYear ? { ...period, targetAdventureYear: inferredYear } : period;
+          });
           setPeriods(availablePeriods);
           if (!periodSelectionInitialized.current) {
             periodSelectionInitialized.current = true;
