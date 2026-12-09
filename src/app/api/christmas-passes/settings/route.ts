@@ -9,6 +9,8 @@ import {
   ensureChristmasPassSettings,
   getPassConfirmationEmailSubject,
   getPublicAppOrigin,
+  markPassEmailBundleSent,
+  preparePassEmailBundle,
   reconcilePassQuota,
   sendChristmasPassEmail,
   syncAdventure3ComplimentaryPasses,
@@ -54,19 +56,17 @@ export async function PATCH(request: Request) {
           continue;
         }
         try {
-          const emailPayload = await buildPassConfirmationEmail(order, settings, appOrigin);
+          const emailOrder = await preparePassEmailBundle(db, order, true);
+          const emailPayload = await buildPassConfirmationEmail(emailOrder, settings, appOrigin);
           const ok = await sendChristmasPassEmail({
             to: order.buyerEmail,
-            subject: getPassConfirmationEmailSubject(order),
+            subject: getPassConfirmationEmailSubject(emailOrder),
             html: emailPayload.html,
             attachments: emailPayload.attachments,
           });
           if (ok) {
             sentCount += 1;
-            await db.collection("event_passes").updateOne(
-              { _id: order._id as any },
-              { $set: { confirmationEmailSent: true, confirmationEmailSentAt: new Date(), updatedAt: new Date() } }
-            );
+            await markPassEmailBundleSent(db, emailOrder, new Date());
           } else {
             failedCount += 1;
           }

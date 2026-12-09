@@ -23,8 +23,10 @@ import {
   generateTicketToken,
   getPassConfirmationEmailSubject,
   getPublicAppOrigin,
+  markPassEmailBundleSent,
   MAX_PASSES_PER_ORDER,
   normalizePhoneDigits,
+  preparePassEmailBundle,
   type PassAttendee,
   type PassPaymentMethod,
   reconcilePassQuota,
@@ -736,18 +738,16 @@ export async function POST(request: Request) {
       if (issueVerified && sendEmailNow && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         try {
           const orderWithId = { ...newOrder, _id: insertRes.insertedId } as ChristmasPassOrder;
-          const payload = await buildPassConfirmationEmail(orderWithId, settings, getPublicAppOrigin(request.url));
+          const emailOrder = await preparePassEmailBundle(db, orderWithId);
+          const payload = await buildPassConfirmationEmail(emailOrder, settings, getPublicAppOrigin(request.url));
           emailSent = await sendChristmasPassEmail({
             to: cleanEmail,
-            subject: getPassConfirmationEmailSubject(orderWithId),
+            subject: getPassConfirmationEmailSubject(emailOrder),
             html: payload.html,
             attachments: payload.attachments,
           });
           if (emailSent) {
-            await db.collection("event_passes").updateOne(
-              { _id: insertRes.insertedId },
-              { $set: { confirmationEmailSent: true, confirmationEmailSentAt: new Date(), updatedAt: new Date() } }
-            );
+            await markPassEmailBundleSent(db, emailOrder, new Date());
           }
         } catch (mailErr) {
           console.warn("[christmas-passes adminIssue email]", mailErr);

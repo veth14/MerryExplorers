@@ -88,6 +88,17 @@ export interface ChristmasPassOrder {
   submittedAt: Date | string;
   createdAt: Date | string;
   updatedAt: Date | string;
+  /** Transient data used only while rendering a combined paid + complimentary email. */
+  emailBundle?: {
+    paidCount: number;
+    complimentaryCount: number;
+    paidOrderCodes: string[];
+    complimentaryOrderCodes: string[];
+    totalPaid: number;
+    paymentMethods: string[];
+    referenceNumbers: string[];
+    orderIds: string[];
+  };
 }
 
 const esc = (v: unknown) =>
@@ -457,7 +468,9 @@ export async function syncAdventure3ComplimentaryPasses(
     const insertRes = await db.collection("event_passes").insertOne(orderDoc);
     createdCount += 1;
 
-    if (shouldAutoEmail && entry.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.email)) {
+    // Keep Adventure 3 complimentary passes queued so a later paid additional-pass order
+    // can deliver all of the family's tickets together in one confirmation email.
+    if (shouldAutoEmail && isBalletEntry && entry.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(entry.email)) {
       try {
         const orderForEmail = { ...orderDoc, _id: insertRes.insertedId } as ChristmasPassOrder;
         const emailPayload = await buildPassConfirmationEmail(orderForEmail, settings, origin);
@@ -717,8 +730,84 @@ export async function buildPassConfirmationEmail(
   return { html, attachments: [] };
 }
 
+/** Combines an Adventure 3 family's verified paid and complimentary tickets for a single email. */
+export async function preparePassEmailBundle(
+  db: Db,
+  order: ChristmasPassOrder,
+  includeAlreadyEmailedCompanions = false
+): Promise<ChristmasPassOrder> {
+  const registrationId = String(order.familyClaim?.matchedRegistrationId || "").trim();
+  const orderId = order._id?.toString();
+  if (!registrationId || !orderId || order.status !== "verified") return order;
+
+  const familyOrders = (await db.collection("event_passes").find({
+    eventKey: CHRISTMAS_EVENT_KEY,
+    status: "verified",
+    "familyClaim.matchedRegistrationId": registrationId,
+  }).toArray()) as unknown as ChristmasPassOrder[];
+  const current = familyOrders.some((candidate) => candidate._id?.toString() === orderId)
+    ? familyOrders.map((candidate) => candidate._id?.toString() === orderId ? order : candidate)
+    : [...familyOrders, order];
+  const isAdventure3FreeOrder = (candidate: ChristmasPassOrder) => Boolean(
+    candidate.pricingTier === "adventure3_free" || candidate.complimentarySource === "adventure3"
+  );
+  if (order.isComplimentary && !isAdventure3FreeOrder(order)) return order;
+  const baseIsComplimentary = isAdventure3FreeOrder(order);
+  const eligible = current.filter((candidate) => {
+    if (candidate._id?.toString() === orderId) return true;
+    if (isAdventure3FreeOrder(candidate) === baseIsComplimentary) return false;
+    return includeAlreadyEmailedCompanions || candidate.confirmationEmailSent !== true;
+  });
+  const paidOrders = eligible.filter((candidate) => !isAdventure3FreeOrder(candidate));
+  const complimentaryOrders = eligible.filter(isAdventure3FreeOrder);
+  if (!paidOrders.length || !complimentaryOrders.length) return order;
+
+  const uniqueAttendees = new Map<string, PassAttendee>();
+  for (const candidate of eligible) {
+    for (const attendee of candidate.attendees || []) {
+      const key = String(attendee.ticketToken || attendee.ticketNumber || attendee.id);
+      if (!uniqueAttendees.has(key)) uniqueAttendees.set(key, attendee);
+    }
+  }
+  const attendees = [...uniqueAttendees.values()];
+  const totalPaid = paidOrders.reduce((sum, candidate) => sum + (Number(candidate.amountPaid) || 0), 0);
+  const emailBundle = {
+    paidCount: paidOrders.reduce((sum, candidate) => sum + (Number(candidate.quantity) || candidate.attendees.length), 0),
+    complimentaryCount: complimentaryOrders.reduce((sum, candidate) => sum + (Number(candidate.quantity) || candidate.attendees.length), 0),
+    paidOrderCodes: paidOrders.map((candidate) => candidate.orderCode),
+    complimentaryOrderCodes: complimentaryOrders.map((candidate) => candidate.orderCode),
+    totalPaid,
+    paymentMethods: [...new Set(paidOrders.map((candidate) => candidate.paymentMethod).filter(Boolean))],
+    referenceNumbers: [...new Set(paidOrders.map((candidate) => candidate.referenceNumber).filter(Boolean))],
+    orderIds: eligible.map((candidate) => candidate._id?.toString()).filter((id): id is string => Boolean(id)),
+  };
+  const paidOrder = paidOrders[0];
+
+  return {
+    ...paidOrder,
+    quantity: attendees.length,
+    attendees,
+    amountPaid: totalPaid,
+    expectedTotal: paidOrders.reduce((sum, candidate) => sum + (Number(candidate.expectedTotal) || 0), 0),
+    emailBundle,
+  };
+}
+
+export async function markPassEmailBundleSent(db: Db, order: ChristmasPassOrder, sentAt = new Date()): Promise<void> {
+  const ids = order.emailBundle?.orderIds || (order._id ? [order._id.toString()] : []);
+  const objectIds = ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+  if (!objectIds.length) return;
+  await db.collection("event_passes").updateMany(
+    { _id: { $in: objectIds } },
+    { $set: { confirmationEmailSent: true, confirmationEmailSentAt: sentAt, updatedAt: sentAt } }
+  );
+}
+
 export function getPassConfirmationEmailSubject(order: ChristmasPassOrder): string {
   const ticketNumbers = order.attendees.map((a) => a.ticketNumber).filter(Boolean).join(", ");
+  if (order.emailBundle) {
+    return `🎟️ Your ${order.emailBundle.paidCount + order.emailBundle.complimentaryCount} Christmas Party Tickets (${ticketNumbers}) — Merry Explorers`;
+  }
   if (order.isComplimentary || order.pricingTier === "adventure3_free" || order.pricingTier === "complimentary") {
     const child =
       order.familyClaim?.matchedChildName ||
@@ -738,6 +827,7 @@ export function buildPassConfirmationEmailHtml(
   const eventTitle = settings.eventTitle || "Merry Explorers Christmas Party";
   const eventTime = settings.eventTime || "To be announced";
   const eventVenue = settings.eventVenue || "Merry Explorers Center, Caloocan";
+  const emailBundle = order.emailBundle;
   const isComplimentary = Boolean(
     order.isComplimentary || order.pricingTier === "adventure3_free" || order.pricingTier === "complimentary"
   );
@@ -745,7 +835,9 @@ export function buildPassConfirmationEmailHtml(
   const isBallet = compProgram === "ballet";
   const isCustomComp = compProgram === "custom";
   const enrollmentName = isBallet ? "Ballet" : isCustomComp ? "Merry Explorers" : "Adventure 3";
-  const tierLabel = isComplimentary
+  const tierLabel = emailBundle
+    ? `${emailBundle.paidCount} Purchased + ${emailBundle.complimentaryCount} Complimentary Passes`
+    : isComplimentary
     ? isBallet
       ? "Ballet Complimentary Package (Free — 2 Guardian / Guest Passes · Performer Excluded)"
       : isCustomComp
@@ -809,10 +901,12 @@ export function buildPassConfirmationEmailHtml(
         Your Official Event Ticket &amp; Gate QR
       </p>
       <p style="margin:0 0 14px;font-size:13px;color:#475569;line-height:1.5;">
-        Open your ticket page on our website to view your <strong>Event Ticket &amp; Gate QR</strong> and check live entrance scan status${order.attendees.length > 1 ? " for all attendees in this order" : ""}.
+        ${emailBundle
+          ? `Use the individual “View Pass” links above to open each of your <strong>${order.attendees.length} tickets</strong> and its Gate QR. All paid and complimentary passes are listed in this email.`
+          : `Open your ticket page on our website to view your <strong>Event Ticket &amp; Gate QR</strong> and check live entrance scan status${order.attendees.length > 1 ? " for all attendees in this order" : ""}.`}
       </p>
       <a href="${esc(virtualTicketWalletUrl)}" target="_blank" style="display:inline-block;background:#0033A0;color:#FFD84D;border:2px solid #002f76;border-radius:12px;padding:13px 24px;font-size:14.5px;font-weight:900;text-decoration:none;">
-        🎟️ View ${order.attendees.length > 1 ? `Your ${order.attendees.length} Tickets` : "Your Ticket"} →
+        🎟️ ${emailBundle ? "View First Ticket QR" : order.attendees.length > 1 ? `Your ${order.attendees.length} Tickets` : "Your Ticket"} →
       </a>
       <p style="margin:12px 0 0;font-size:11px;color:#64748b;word-break:break-all;">
         Direct link: <a href="${esc(virtualTicketWalletUrl)}" style="color:#0050d5;">${esc(virtualTicketWalletUrl)}</a>
@@ -822,7 +916,19 @@ export function buildPassConfirmationEmailHtml(
       </p>
     </div>`;
 
-  const detailRows: [string, string][] = isComplimentary
+  const detailRows: [string, string][] = emailBundle
+    ? [
+        ["Paid Order Code(s)", emailBundle.paidOrderCodes.join(", ")],
+        ["Complimentary Order Code(s)", emailBundle.complimentaryOrderCodes.join(", ")],
+        ["Event", `${eventTitle} (December 19, 2026)`],
+        ["Time", eventTime],
+        ["Venue", eventVenue],
+        ["Passes Included", `${emailBundle.paidCount} purchased + ${emailBundle.complimentaryCount} complimentary (${order.attendees.length} total)`],
+        ["Payment Method", emailBundle.paymentMethods.map((method) => METHOD_LABELS[method] || method.toUpperCase()).join(", ") || "—"],
+        ["Reference No.", emailBundle.referenceNumbers.join(", ") || "—"],
+        ["Total Paid", peso(emailBundle.totalPaid)],
+      ]
+    : isComplimentary
     ? [
         ["Order Code", order.orderCode],
         ["Event", `${eventTitle} (December 19, 2026)`],
@@ -886,7 +992,9 @@ export function buildPassConfirmationEmailHtml(
             <td style="padding:32px 32px 28px;">
               <p style="margin:0 0 18px;font-size:14.5px;color:#334155;line-height:1.65;">
                 ${
-                  isComplimentary
+                  emailBundle
+                    ? `Your ${emailBundle.paidCount} purchased additional pass${emailBundle.paidCount === 1 ? " is" : "es are"} confirmed, and your ${emailBundle.complimentaryCount} complimentary Adventure 3 pass${emailBundle.complimentaryCount === 1 ? " is" : "es are"} included. All <strong>${order.attendees.length} tickets</strong> are together below.`
+                    : isComplimentary
                     ? isCustomComp
                       ? `Here ${order.quantity === 1 ? "is your" : "are your"} <strong>${order.quantity} complimentary Christmas Party pass${order.quantity > 1 ? "es" : ""}</strong>!`
                       : isBallet

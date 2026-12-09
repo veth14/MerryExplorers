@@ -14,6 +14,8 @@ import {
   generateTicketToken,
   getPassConfirmationEmailSubject,
   getPublicAppOrigin,
+  markPassEmailBundleSent,
+  preparePassEmailBundle,
   reconcilePassQuota,
   sendChristmasPassEmail,
 } from "@/lib/event-passes";
@@ -110,23 +112,23 @@ export async function PATCH(
         const verifiedOrder = (verifiedResult || { ...order, status: "verified", attendees: ticketedAttendees }) as unknown as ChristmasPassOrder;
 
         let emailSent = false;
+        let combinedPassCount = 0;
         try {
+          const emailOrder = await preparePassEmailBundle(db, verifiedOrder);
+          combinedPassCount = emailOrder.emailBundle ? emailOrder.quantity : 0;
           const emailPayload = await buildPassConfirmationEmail(
-            verifiedOrder,
+            emailOrder,
             settings,
             getPublicAppOrigin(request.url)
           );
           emailSent = await sendChristmasPassEmail({
             to: verifiedOrder.buyerEmail,
-            subject: getPassConfirmationEmailSubject(verifiedOrder),
+            subject: getPassConfirmationEmailSubject(emailOrder),
             html: emailPayload.html,
             attachments: emailPayload.attachments,
           });
           if (emailSent) {
-            await db.collection("event_passes").updateOne(
-              { _id: new ObjectId(id) },
-              { $set: { confirmationEmailSent: true, confirmationEmailSentAt: new Date() } }
-            );
+            await markPassEmailBundleSent(db, emailOrder, new Date());
           }
         } catch (emailErr) {
           console.error("[christmas-passes verify] Email error:", emailErr);
@@ -147,6 +149,7 @@ export async function PATCH(
         return NextResponse.json({
           success: true,
           emailSent,
+          combinedPassCount,
           ticketNumbers,
           order: { ...verifiedOrder, id, _id: undefined, confirmationEmailSent: emailSent },
         });
@@ -181,21 +184,19 @@ export async function PATCH(
       }
       const orderWithTokens: ChristmasPassOrder = { ...order, attendees: attendeesForEmail };
       const ticketNumbers = attendeesForEmail.map((a) => a.ticketNumber).filter(Boolean).join(", ");
+      const emailOrder = await preparePassEmailBundle(db, orderWithTokens, true);
       const emailPayload = await buildPassConfirmationEmail(
-        orderWithTokens,
+        emailOrder,
         settings,
         getPublicAppOrigin(request.url)
       );
       const emailSent = await sendChristmasPassEmail({
         to: order.buyerEmail,
-        subject: getPassConfirmationEmailSubject(orderWithTokens),
+        subject: getPassConfirmationEmailSubject(emailOrder),
         html: emailPayload.html,
         attachments: emailPayload.attachments,
       });
-      await db.collection("event_passes").updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { confirmationEmailSent: emailSent, confirmationEmailSentAt: now, updatedAt: now } }
-      );
+      if (emailSent) await markPassEmailBundleSent(db, emailOrder, now);
       await db.collection("audit_log").insertOne({
         actorUid,
         actorName,
@@ -204,10 +205,14 @@ export async function PATCH(
         category: "event_passes",
         targetId: id,
         targetTitle: order.orderCode,
-        details: `Resent Ticket # email (${ticketNumbers}) to ${order.buyerEmail}`,
+        details: `${emailOrder.emailBundle ? "Sent combined complimentary + purchased" : "Resent"} Ticket # email (${emailOrder.attendees.map((a) => a.ticketNumber).filter(Boolean).join(", ") || ticketNumbers}) to ${order.buyerEmail}`,
         createdAt: now,
       });
-      return NextResponse.json({ success: true, emailSent });
+      return NextResponse.json({
+        success: true,
+        emailSent,
+        combinedPassCount: emailOrder.emailBundle ? emailOrder.quantity : 0,
+      });
     }
 
     if (action === "reject" || action === "void") {

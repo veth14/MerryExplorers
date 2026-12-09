@@ -129,6 +129,21 @@ export default function AdminEventPassesPage() {
   const summary = data?.summary;
   const orders = useMemo(() => data?.orders ?? [], [data?.orders]);
   const enrolledFamilies = useMemo(() => data?.enrolledFamilies ?? [], [data?.enrolledFamilies]);
+  const selectedEmailBundle = useMemo(() => {
+    const registrationId = String(selectedOrder?.familyClaim?.matchedRegistrationId || "");
+    if (!selectedOrder || selectedOrder.status !== "verified" || !registrationId) return null;
+    const isAdventure3Free = (order: ChristmasPassOrder) =>
+      order.pricingTier === "adventure3_free" || order.complimentarySource === "adventure3";
+    const isPaidOrder = (order: ChristmasPassOrder) => !isComplimentaryPass(order);
+    const familyOrders = orders.filter((order) =>
+      order.status === "verified" && String(order.familyClaim?.matchedRegistrationId || "") === registrationId
+    ).filter((order) => isAdventure3Free(order) || isPaidOrder(order));
+    if (!familyOrders.some((order) => order.id === selectedOrder.id)) familyOrders.push(selectedOrder);
+    const hasComplimentary = familyOrders.some(isAdventure3Free);
+    const hasPaid = familyOrders.some(isPaidOrder);
+    if (!hasComplimentary || !hasPaid) return null;
+    return { totalPasses: familyOrders.reduce((sum, order) => sum + Number(order.quantity || order.attendees.length), 0) };
+  }, [orders, selectedOrder]);
 
   const checkedInRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1116,7 +1131,7 @@ export default function AdminEventPassesPage() {
                         selectedOrder.id!,
                         { action: "verify" },
                         (res) =>
-                          `✅ Verified! Issued ${res.ticketNumbers}${res.emailSent ? " & sent Ticket # email." : " (email failed — retry Resend)"}`
+                          `✅ Verified! Issued ${res.ticketNumbers}${res.emailSent ? res.combinedPassCount ? ` & sent one email with all ${res.combinedPassCount} family passes.` : " & sent Ticket # email." : " (email failed — retry Resend)"}`
                       )
                     }
                     className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-[13px] font-black shadow-sm cursor-pointer disabled:opacity-50"
@@ -1133,13 +1148,20 @@ export default function AdminEventPassesPage() {
                       runPatchAction(
                         selectedOrder.id!,
                         { action: "resend_email" },
-                        (res) => (res.emailSent ? "📧 Ticket confirmation email re-sent!" : "⚠️ Failed to send email")
+                        (res) => (res.emailSent
+                          ? res.combinedPassCount
+                            ? `📧 One email sent with all ${res.combinedPassCount} paid + complimentary tickets!`
+                            : "📧 Ticket confirmation email re-sent!"
+                          : "⚠️ Failed to send email")
                       )
                     }
                     className="rounded-xl bg-[#0033A0] hover:bg-[#002270] text-white px-4 py-2.5 text-[13px] font-bold cursor-pointer disabled:opacity-50"
+                    title={selectedEmailBundle ? `One email will include all ${selectedEmailBundle.totalPasses} paid and complimentary family passes.` : undefined}
                   >
                     📧{" "}
-                    {isComplimentaryPass(selectedOrder) && !selectedOrder.confirmationEmailSent
+                    {selectedEmailBundle
+                      ? `Send Combined Email (${selectedEmailBundle.totalPasses} Passes)`
+                      : isComplimentaryPass(selectedOrder) && !selectedOrder.confirmationEmailSent
                       ? "Send Free Pass Email"
                       : "Resend Ticket Email"}
                   </button>
