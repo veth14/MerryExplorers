@@ -124,7 +124,9 @@ export async function POST(
       : null;
     const isPioneerRegistration = Boolean(registration.isPioneer || pioneerFamily);
     const pioneerSettings = await db.collection("settings").findOne({ _key: "pioneer_settings_v1" });
-    const currentPioneerRate = Number(pioneerSettings?.pioneerPrices?.[registration.program]) || FALLBACK_PIONEER_RATES[registration.program];
+    const currentPioneerRate = Number(registration.customRate)
+      || Number(pioneerSettings?.pioneerPrices?.[registration.program])
+      || FALLBACK_PIONEER_RATES[registration.program];
 
     const inferredReturningFamily = Boolean(
       isPioneerRegistration || registration.parentInfo?.isRenewal || await isReturningFamilyRecord(db, registration, id)

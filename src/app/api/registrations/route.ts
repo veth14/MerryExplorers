@@ -522,19 +522,25 @@ export async function POST(request: Request) {
       const pioneerCheck = await db.collection("pioneer_families").findOne(pioneerEmailQuery(parentEmailClean));
       if (pioneerCheck) {
         isPioneer = true;
-        if (!customRate) {
-          const pioneerSettingsDoc = await db.collection("settings").findOne({ _key: "pioneer_settings_v1" });
-          const activePioneerRate = pioneerSettingsDoc?.pioneerPrices?.[program];
-          const upcomingPioneerRate = pioneerSettingsDoc?.upcomingPioneerPrices?.[program];
-          if (isRenewal && (upcomingPioneerRate || activePioneerRate)) {
-            customRate = upcomingPioneerRate || activePioneerRate;
-          } else if (activePioneerRate) {
-            customRate = activePioneerRate;
-          } else if (pioneerSettingsDoc?.pioneerPrice) {
-            customRate = pioneerSettingsDoc.pioneerPrice;
-          }
-        }
       }
+    }
+    if (isPioneer && !customRate) {
+      const pioneerSettingsDoc = await db.collection("settings").findOne({ _key: "pioneer_settings_v1" });
+      const activePioneerRate = Number(pioneerSettingsDoc?.pioneerPrices?.[program]) || 0;
+      const upcomingPioneerRate = Number(pioneerSettingsDoc?.upcomingPioneerPrices?.[program]) || 0;
+      const currentAdventureYear = Number(adventureSetting?.currentAdventureYear)
+        || Number(adventureSetting?.adventureStartDate?.slice(0, 4))
+        || 2026;
+      const isUpcomingAdventureRegistration = isRenewal || Boolean(
+        adventureSetting && adventureNumber !== null && (
+          Number(adventureYear) > currentAdventureYear ||
+          adventureNumber > (Number(adventureSetting.currentAdventure) || 2)
+        )
+      );
+      customRate = (isUpcomingAdventureRegistration ? upcomingPioneerRate : 0)
+        || activePioneerRate
+        || Number(pioneerSettingsDoc?.pioneerPrice)
+        || undefined;
     }
 
     const isNoUniformProgram = ["ballet", "saturday-playdate", "virtual-session", "virtual-tutorial"].includes(program);

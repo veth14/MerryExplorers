@@ -181,6 +181,7 @@ export default function RegisterPage() {
   // Pioneer pricing state
   const [isPioneer, setIsPioneer] = useState<boolean>(false);
   const [pioneerPrices, setPioneerPrices] = useState<Record<string, number>>({});
+  const [upcomingPioneerPrices, setUpcomingPioneerPrices] = useState<Record<string, number>>({});
   const [pioneerFamiliesList, setPioneerFamiliesList] = useState<Array<{ email: string; email2?: string; parentName?: string; childName?: string }>>([]);
 
   // Duplicate registration detection
@@ -283,6 +284,9 @@ export default function RegisterPage() {
         if (d.pioneerPrices && Object.keys(d.pioneerPrices).length > 0) {
           setPioneerPrices(d.pioneerPrices);
         }
+        if (d.upcomingPioneerPrices && Object.keys(d.upcomingPioneerPrices).length > 0) {
+          setUpcomingPioneerPrices(d.upcomingPioneerPrices);
+        }
         if (Array.isArray(d.families)) {
           setPioneerFamiliesList(d.families);
         }
@@ -313,6 +317,9 @@ export default function RegisterPage() {
         .then((d) => {
           if (d.pioneerPrices && Object.keys(d.pioneerPrices).length > 0) {
             setPioneerPrices(d.pioneerPrices);
+          }
+          if (d.upcomingPioneerPrices && Object.keys(d.upcomingPioneerPrices).length > 0) {
+            setUpcomingPioneerPrices(d.upcomingPioneerPrices);
           }
           if (Array.isArray(d.families)) {
             setPioneerFamiliesList(d.families);
@@ -418,6 +425,24 @@ export default function RegisterPage() {
       ? (masterProgramSetting.currentAdventure ?? 2) + 1
       : masterProgramSetting?.currentAdventure ?? 2);
   const pageAdventureYear = masterProgramSetting?.registrationAdventureYear ?? masterProgramSetting?.currentAdventureYear ?? 2026;
+
+  function isUpcomingRegistration(programId: string) {
+    const program = PROGRAM_SLOTS[programId as keyof typeof PROGRAM_SLOTS];
+    const setting = (program?.name ? renewalSettings[program.name] : null) || renewalSettings[programId];
+    return Boolean(setting && (
+      setting.registrationAdventureYear > setting.currentAdventureYear ||
+      setting.registrationAdventure > setting.currentAdventure
+    ));
+  }
+
+  function getRegistrationPioneerPrice(programId: string) {
+    const currentRate = Number(pioneerPrices[programId]) || 0;
+    const upcomingRate = Number(upcomingPioneerPrices[programId]) || 0;
+    const scheduledRate = isUpcomingRegistration(programId)
+      ? upcomingRate || currentRate
+      : currentRate;
+    return scheduledRate || FALLBACK_PIONEER_RATES[programId] || null;
+  }
 
   function registrationCloseAt(setting?: ProgramSetting) {
     if (!setting) return null;
@@ -801,7 +826,7 @@ export default function RegisterPage() {
           // Pioneer pricing — pass flag and customRate so server stores it
           // promoCustomRate overrides the rate (e.g. TRAILBLAZER2CREATIVE: brave-explorer at ₱4,820)
           isPioneer: isPioneer || Boolean(promoCustomRate) || undefined,
-          customRate: promoCustomRate ? promoCustomRate : (isPioneer && selectedProgram && pioneerPrices[selectedProgram]) ? pioneerPrices[selectedProgram] : undefined,
+          customRate: promoCustomRate ? promoCustomRate : (isPioneer && selectedProgram) ? getRegistrationPioneerPrice(selectedProgram) ?? undefined : undefined,
           selfDeclaredPreviousAdventure: Boolean(selfDeclaredPreviousAdventure || detectedPreviousAdventure),
           detectedPreviousAdventure: detectedPreviousAdventure || undefined,
         }),
@@ -1529,9 +1554,9 @@ export default function RegisterPage() {
                                 )}
                               </div>
                               <p className="text-[12.5px] font-medium text-[#3d5a99] mb-1">{p.ageRange} · {p.schedule} · {p.sessions} sessions</p>
-                              {isPioneer && pioneerPrices[p.id] ? (
+                              {isPioneer && getRegistrationPioneerPrice(p.id) ? (
                                 <p className="text-[15px] font-black text-emerald-700 flex items-center gap-2">
-                                  ₱{pioneerPrices[p.id].toLocaleString()}
+                                  ₱{getRegistrationPioneerPrice(p.id)!.toLocaleString()}
                                   <span className="text-[11px] font-black bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-300">⭐ Pioneer</span>
                                   <span className="text-[12px] font-medium text-slate-400 line-through">₱{p.rate.toLocaleString()}</span>
                                 </p>
@@ -1901,9 +1926,7 @@ export default function RegisterPage() {
 
                 {[
                   (() => {
-                    const pioneerRate = isPioneer
-                      ? Number(pioneerPrices[prog.id]) || FALLBACK_PIONEER_RATES[prog.id] || null
-                      : null;
+                    const pioneerRate = isPioneer ? getRegistrationPioneerPrice(prog.id) : null;
                     const effectiveRate = pioneerRate ?? prog.rate;
                     const effectiveDownpayment = pioneerRate ? Math.round(pioneerRate * 0.6) : prog.downpayment;
                     const effectiveBalance = effectiveRate - effectiveDownpayment;
