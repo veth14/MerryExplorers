@@ -2455,6 +2455,24 @@ function AdminPaymentsPageInner() {
         .ledger-row:hover { background: #f1f5ff !important; }
         .record-row:hover { background: #f8fafc !important; }
         .record-row:hover .record-btn { background: #0050d5 !important; color: white !important; }
+        @media (max-width: 640px) {
+          .payment-detail-overlay { align-items: flex-start !important; padding: 8px !important; }
+          .payment-detail-modal { max-height: calc(100dvh - 16px) !important; border-radius: 18px !important; }
+          .payment-detail-header { position: relative !important; align-items: flex-start !important; flex-wrap: wrap !important; gap: 12px !important; padding: 16px !important; }
+          .payment-detail-heading { flex: 1 1 100% !important; padding-right: 38px !important; }
+          .payment-detail-actions { flex: 1 1 100% !important; flex-wrap: wrap !important; justify-content: flex-start !important; gap: 6px !important; padding-right: 38px !important; }
+          .payment-detail-actions > button { padding: 7px 9px !important; font-size: 11px !important; }
+          .payment-detail-close { position: absolute !important; top: 12px !important; right: 12px !important; }
+          .payment-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+          .payment-summary > div { min-width: 0 !important; padding: 10px !important; }
+          .payment-summary-value { font-size: 14px !important; }
+          .payment-detail-columns { grid-template-columns: minmax(0, 1fr) !important; gap: 18px !important; padding: 18px 14px !important; }
+          .payment-info-row { grid-template-columns: 100px minmax(0, 1fr) !important; gap: 8px !important; padding: 9px 10px !important; }
+          .payment-breakdown-row { align-items: flex-start !important; gap: 10px !important; }
+          .payment-breakdown-row > span { min-width: 0 !important; overflow-wrap: anywhere !important; }
+          .payment-ledger-scroll { overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+          .payment-ledger-scroll > .payment-ledger-grid { min-width: 680px !important; }
+        }
       `}</style>
 
       {/* Payment Details Modal */}
@@ -2550,15 +2568,15 @@ function AdminPaymentsPageInner() {
               : "Verifying confirms the renewal downpayment for the Next Adventure. Check the receipt amount and reference no. first.";
 
         return (
-          <div onClick={() => setDetail(null)} style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
-            <div ref={modalRef} onClick={(e) => e.stopPropagation()} style={{ maxWidth: "880px", width: "100%", maxHeight: "92vh", overflowY: "auto", background: "white", borderRadius: "24px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
+          <div className="payment-detail-overlay" onClick={() => setDetail(null)} style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+            <div ref={modalRef} className="payment-detail-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: "880px", width: "100%", maxHeight: "92vh", overflowY: "auto", background: "white", borderRadius: "24px", boxShadow: "0 20px 40px rgba(0,0,0,0.2)" }}>
               {/* Header */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 24px", borderBottom: "1px solid #f1f5f9", position: "sticky", top: 0, background: "white", zIndex: 1 }}>
-                <div>
+              <div className="payment-detail-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 24px", borderBottom: "1px solid #f1f5f9", position: "sticky", top: 0, background: "white", zIndex: 1 }}>
+                <div className="payment-detail-heading">
                   <div style={{ fontWeight: 800, fontSize: "18px", color: "#002f76" }}>Payment Details</div>
                   <div style={{ fontSize: "12px", color: "#94a3b8", marginTop: "2px" }}>{typeLabel}{seq && seqTotal && seqTotal > 1 ? ` · ${seqText}` : ""}{advThis != null ? ` · ${advNumBadge(advThis, tl.curNum).label}` : ""}</div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div className="payment-detail-actions" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                   {isTestAccount(acc) && (
                     <span style={{ padding: "4px 10px", background: "#fef3c7", color: "#92400e", border: "1px solid #fde68a", borderRadius: "20px", fontSize: "11px", fontWeight: 800 }}>
                       🧪 TESTING ACCOUNT
@@ -2621,31 +2639,31 @@ function AdminPaymentsPageInner() {
                       {actioning === `${detailRegistration.id}-email-reminder` ? "Preparing preview…" : "📧 Reminder"}
                     </button>
                   )}
-                  <button onClick={() => setDetail(null)} style={{ padding: "8px", borderRadius: "12px", color: "#64748b", fontWeight: "bold", border: "none", background: "transparent", cursor: "pointer" }}>✕</button>
+                  <button className="payment-detail-close" onClick={() => setDetail(null)} style={{ padding: "8px", borderRadius: "12px", color: "#64748b", fontWeight: "bold", border: "none", background: "transparent", cursor: "pointer" }}>✕</button>
                 </div>
               </div>
 
               {/* At-a-glance summary */}
               <div style={{ padding: "18px 24px 0" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: "10px" }}>
+                <div className="payment-summary" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: "10px" }}>
                   <div style={tile}>
                     <div style={tileLabel}>Student</div>
-                    <div style={tileValue}>{acc.childName || "—"}</div>
+                    <div className="payment-summary-value" style={tileValue}>{acc.childName || "—"}</div>
                     <div style={tileSub}>Parent: {acc.fullName || acc.email || "—"}</div>
                   </div>
                   <div style={tile}>
                     <div style={tileLabel}>This payment</div>
-                    <div style={tileValue}>{fmtCurrency(payment.amountPaid)}</div>
+                    <div className="payment-summary-value" style={tileValue}>{fmtCurrency(payment.amountPaid)}</div>
                     <div style={tileSub}>{seq && seqTotal ? seqText : typeLabel} · via {(payment.paymentMethod || "—").toUpperCase()}</div>
                   </div>
                   <div style={tile}>
                     <div style={tileLabel}>Verified paid to date</div>
-                    <div style={tileValue}>{fmtCurrency(bd?.paidVerified)}</div>
+                    <div className="payment-summary-value" style={tileValue}>{fmtCurrency(bd?.paidVerified)}</div>
                     <div style={tileSub}>{bd?.due != null ? `of ${fmtCurrency(bd.due)} total due` : "total due not set"}</div>
                   </div>
                   <div style={tile}>
                     <div style={tileLabel}>Remaining balance</div>
-                    <div style={{ ...tileValue, color: bd?.balance === 0 ? "#15803d" : "#b45309" }}>{bd?.balance != null ? (bd.balance === 0 ? "✓ Fully paid" : fmtCurrency(bd.balance)) : "—"}</div>
+                    <div className="payment-summary-value" style={{ ...tileValue, color: bd?.balance === 0 ? "#15803d" : "#b45309" }}>{bd?.balance != null ? (bd.balance === 0 ? "✓ Fully paid" : fmtCurrency(bd.balance)) : "—"}</div>
                     <div style={tileSub}>
                       {bd?.previousAdventureBalance && bd.previousAdventureBalance > 0 ? (
                         <span style={{ color: "#b45309", fontWeight: 700 }}>
@@ -2819,13 +2837,13 @@ function AdminPaymentsPageInner() {
                 )}
               </div>
 
-              <div style={{ padding: "24px", display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
+              <div className="payment-detail-columns" style={{ padding: "24px", display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
                 {/* Left: details + breakdown */}
                 <div>
                   <div style={sectionTitle}>Payment information</div>
                   <div style={{ border: "1px solid #e8efff", borderRadius: "14px", overflow: "hidden", marginBottom: "20px" }}>
                     {rows.map(([k, v], i) => (
-                      <div key={k} style={{ display: "grid", gridTemplateColumns: "130px 1fr", gap: "12px", padding: "10px 14px", background: i % 2 ? "white" : "#f8faff", fontSize: "13px" }}>
+                      <div key={k} className="payment-info-row" style={{ display: "grid", gridTemplateColumns: "130px 1fr", gap: "12px", padding: "10px 14px", background: i % 2 ? "white" : "#f8faff", fontSize: "13px" }}>
                         <div style={{ color: "#94a3b8", fontWeight: 600 }}>{k}</div>
                         <div style={{ color: "#334155", fontWeight: 600, wordBreak: "break-all", minWidth: 0 }}>{v}</div>
                       </div>
@@ -2835,7 +2853,7 @@ function AdminPaymentsPageInner() {
                   <div style={sectionTitle}>Amount breakdown</div>
                   <div style={{ border: "1px solid #e8efff", borderRadius: "14px", padding: "14px", fontSize: "13px" }}>
                     {breakdownRows.map(([k, v], i) => (
-                      <div key={k + i} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", color: "#334155", fontWeight: 600 }}>
+                      <div key={k + i} className="payment-breakdown-row" style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", color: "#334155", fontWeight: 600 }}>
                         <span style={{ color: "#94a3b8" }}>{k}</span><span style={{ wordBreak: "break-all" }}>{v}</span>
                       </div>
                     ))}
@@ -2922,8 +2940,8 @@ function AdminPaymentsPageInner() {
               {/* Ledger */}
               <div style={{ padding: "0 24px 24px" }}>
                 <div style={sectionTitle}>Account ledger (all payments from this family) <span style={{ textTransform: "none", letterSpacing: 0, fontWeight: 600, color: "#0050d5" }}>· click a payment to view it</span></div>
-                <div style={{ border: "1px solid #e8efff", borderRadius: "14px", overflow: "hidden" }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr 1fr 0.9fr 1fr", padding: "10px 14px", background: "#f8faff", fontSize: "11px", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
+                <div className="payment-ledger-scroll" style={{ border: "1px solid #e8efff", borderRadius: "14px", overflow: "hidden" }}>
+                  <div className="payment-ledger-grid" style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr 1fr 0.9fr 1fr", padding: "10px 14px", background: "#f8faff", fontSize: "11px", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
                     {["Description", "Date", "Method", "Reference", "Status", "Amount"].map((h) => <div key={h}>{h}</div>)}
                   </div>
                   {ledger.length === 0 ? (
@@ -2939,7 +2957,7 @@ function AdminPaymentsPageInner() {
                     const lc = l.verified ? "#15803d" : l.rejected ? "#b91c1c" : "#b45309";
                     const isThis = l.key === currentLedgerKey;
                     return (
-                      <div key={l.key} className={isThis ? undefined : "ledger-row"} title={isThis ? "You are viewing this payment" : "Click to view this payment"} onClick={() => { if (!isThis) openDetail(l.item); }} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr 1fr 0.9fr 1fr", padding: "10px 14px", borderTop: "1px solid #f1f5f9", fontSize: "12px", color: "#334155", fontWeight: 600, background: isThis ? "#fffbeb" : "white", boxShadow: isThis ? "inset 3px 0 0 #f59e0b" : "none", cursor: isThis ? "default" : "pointer" }}>
+                      <div key={l.key} className={`payment-ledger-grid${isThis ? "" : " ledger-row"}`} title={isThis ? "You are viewing this payment" : "Click to view this payment"} onClick={() => { if (!isThis) openDetail(l.item); }} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr 1fr 0.9fr 1fr", padding: "10px 14px", borderTop: "1px solid #f1f5f9", fontSize: "12px", color: "#334155", fontWeight: 600, background: isThis ? "#fffbeb" : "white", boxShadow: isThis ? "inset 3px 0 0 #f59e0b" : "none", cursor: isThis ? "default" : "pointer" }}>
                         <div>
                           {l.label}
                           <div style={{ marginTop: "3px", display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center" }}>
