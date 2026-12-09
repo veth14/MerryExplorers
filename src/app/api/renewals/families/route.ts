@@ -86,7 +86,10 @@ export async function GET(request: Request) {
     const targetAdventureYear = Number(selectedPeriodDoc?.targetAdventureYear || selectedPeriodDoc?.adventureYear) ||
       Number((String(period || "").match(/(?:adventure|renewal)[-_ ]?(\d{4})/i) || [])[1]) ||
       (targetAdventure === nextCycleNumber ? nextCycleYear : getCurrentAdventureYear("Discovery Club: Curious Explorer", adventureSettings));
-    const prevAdventure = targetAdventure > 1 ? targetAdventure - 1 : 1;
+    // Adventure numbers restart each calendar year. The first target Adventure
+    // of a new year renews the previous year's Adventure 3 families.
+    const prevAdventure = targetAdventure > 1 ? targetAdventure - 1 : 3;
+    const prevAdventureYear = targetAdventure > 1 ? targetAdventureYear : targetAdventureYear - 1;
 
     const PROGRAM_DISPLAY_MAP: Record<string, string> = {
       "curious-explorer": "Curious Explorer",
@@ -134,7 +137,38 @@ export async function GET(request: Request) {
       if (p.email2) emailToPioneerMap.set(p.email2.toLowerCase().trim(), p);
     }
 
-    const mappedFamilies = families.map((f) => {
+    const previousAdventureRegistrations = allApprovedRegistrations.filter((r: any) => {
+      const regPeriodStr = String(r.period || "");
+      const periodMatch = regPeriodStr.match(/adventure\s*[-_]?(?:(\d{4})[-_])?(\d+)/i);
+      const regAdvNum = Number(r.adventureNumber) || (periodMatch ? Number(periodMatch[2]) : null);
+      const regAdvYear = Number(r.adventureYear) ||
+        (periodMatch?.[1] ? Number(periodMatch[1]) : null) ||
+        Number(String(r.adventureStartDate || "").slice(0, 4)) ||
+        Number(r.submittedAt ? new Date(r.submittedAt).getFullYear() : null);
+      return regAdvNum === prevAdventure && regAdvYear === prevAdventureYear;
+    });
+
+    const familyMatchesRegistration = (f: any, r: any) => {
+      const familyEmail = (f.parentEmail || "").toLowerCase().trim();
+      const familySecondaryEmail = (f.secondaryEmail || "").toLowerCase().trim();
+      const regEmail = (r.parentInfo?.email || "").toLowerCase().trim();
+      const familyNameParts = (f.childName || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+      const familyFirst = familyNameParts[0] || "";
+      const familyLast = familyNameParts[familyNameParts.length - 1] || "";
+      const registrationFirst = (r.childInfo?.firstName || "").toLowerCase().trim().split(/\s+/)[0] || "";
+      const registrationLast = (r.childInfo?.lastName || "").toLowerCase().trim();
+      const nameMatches = Boolean(familyFirst && registrationFirst && familyFirst === registrationFirst && (!familyLast || !registrationLast || familyLast === registrationLast));
+      const registrationIdMatches = f.registrationId && (r._id?.toString() === f.registrationId || r._id?.equals?.(f.registrationId));
+      return Boolean(registrationIdMatches || (regEmail && (regEmail === familyEmail || regEmail === familySecondaryEmail) && nameMatches));
+    };
+
+    // Keep this cycle's outreach list focused on families who actually have an
+    // approved/active registration in the Adventure immediately before it.
+    const eligibleFamilies = families.filter((f) =>
+      previousAdventureRegistrations.some((r: any) => familyMatchesRegistration(f, r))
+    );
+
+    const mappedFamilies = eligibleFamilies.map((f) => {
       const emailLower = (f.parentEmail || "").toLowerCase().trim();
       const secondaryLower = (f.secondaryEmail || "").toLowerCase().trim();
       const childFirst = (f.childName || "").toLowerCase().trim().split(/\s+/)[0];
@@ -175,13 +209,24 @@ export async function GET(request: Request) {
 
           // Determine adventure number of this registration
           const regPeriodStr = String(reg.period || "");
-          const periodMatch = regPeriodStr.match(/adventure\s*[-_]?\s*(\d+)/i);
-          const regAdvNum = Number(reg.adventureNumber) || (periodMatch ? Number(periodMatch[1]) : null);
+          const periodMatch = regPeriodStr.match(/adventure\s*[-_]?(?:(\d{4})[-_])?(\d+)/i);
+          const regAdvNum = Number(reg.adventureNumber) || (periodMatch ? Number(periodMatch[2]) : null);
+          const regAdvYear = Number(reg.adventureYear) ||
+            (periodMatch?.[1] ? Number(periodMatch[1]) : null) ||
+            Number(String(reg.adventureStartDate || "").slice(0, 4)) ||
+            Number(reg.submittedAt ? new Date(reg.submittedAt).getFullYear() : null);
+          const beforeTarget = regAdvYear
+            ? regAdvYear < targetAdventureYear || (regAdvYear === targetAdventureYear && Number(regAdvNum) < targetAdventure)
+            : Number(regAdvNum) < targetAdventure;
 
-          if (regAdvNum && regAdvNum < targetAdventure) {
-            const advLabel = `Adventure ${regAdvNum}`;
+          if (regAdvNum && beforeTarget) {
+            const advLabel = `Adventure ${regAdvNum}${regAdvYear ? ` · ${regAdvYear}` : ""}`;
             const progDisplayName = PROGRAM_DISPLAY_MAP[reg.program] || reg.program || "Explorer";
-            const alreadyInHistory = historyAdventures.some((h) => h.adventure.toLowerCase() === advLabel.toLowerCase());
+            const alreadyInHistory = historyAdventures.some((h) => {
+              const existingNumber = Number((h.adventure.match(/\d+/) || [])[0]);
+              const existingYear = Number((h.adventure.match(/(?:·|\s)(\d{4})/) || [])[1]);
+              return existingNumber === regAdvNum && (!regAdvYear || !existingYear || existingYear === regAdvYear);
+            });
             if (!alreadyInHistory) {
               historyAdventures.push({
                 adventure: advLabel,
@@ -308,16 +353,11 @@ export async function GET(request: Request) {
     // ── Synthetic entries: approved prev-adventure students with no renewal_families record ──
     // These are students who registered directly (not via renewal flow) so they never got a
     // renewal_families doc. Build a minimal synthetic entry so they appear in Quick Encode.
-    const prevAdventureApproved = allApprovedRegistrations.filter((r: any) => {
-      const regPeriodStr = String(r.period || "");
-      const periodMatch = regPeriodStr.match(/adventure\s*[-_]?\s*(\d+)/i);
-      const regAdvNum = Number(r.adventureNumber) || (periodMatch ? Number(periodMatch[1]) : null);
-      return regAdvNum === prevAdventure;
-    });
+    const prevAdventureApproved = previousAdventureRegistrations;
 
     // Build a set of identity keys already covered by mappedFamilies
     const coveredKeys = new Set<string>();
-    for (const f of families) {
+    for (const f of eligibleFamilies) {
       const email = (f.parentEmail || "").toLowerCase().trim();
       const child = (f.childName || "").toLowerCase().trim();
       if (email) coveredKeys.add(`email:${email}`);
@@ -374,7 +414,7 @@ export async function GET(request: Request) {
         previousProgram: progDisplay,
         previousClassTime: r.classTime || null,
         renewingTo: null,
-        adventures: [{ adventure: `Adventure ${prevAdventure}`, program: progDisplay, classTime: r.classTime || "", status: "approved" }],
+        adventures: [{ adventure: `Adventure ${prevAdventure} · ${prevAdventureYear}`, program: progDisplay, classTime: r.classTime || "", status: "approved" }],
         renewalStatus: alreadyRegisteredForTarget ? "confirmed" : "not_yet_submitted",
         registrationId: alreadyRegisteredForTarget
           ? (targetRegistrations.find((tr: any) => {

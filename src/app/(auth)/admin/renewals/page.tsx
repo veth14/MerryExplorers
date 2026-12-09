@@ -1397,7 +1397,7 @@ export default function RenewalsPage() {
         {activeTab === "families" && (
           <div className="space-y-4">
             <p className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-[12px] text-blue-900">
-              This is the shared family contact directory. The cycle selector filters submitted renewals; family records remain available across cycles.
+              Families are included when they have an approved or active registration in the Adventure before this renewal target.
             </p>
             {/* Hidden file input */}
             <input
