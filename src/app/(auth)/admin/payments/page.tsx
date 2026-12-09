@@ -2456,6 +2456,42 @@ function AdminPaymentsPageInner() {
         .record-row:hover { background: #f8fafc !important; }
         .record-row:hover .record-btn { background: #0050d5 !important; color: white !important; }
         @media (max-width: 640px) {
+          .payment-list-header { display: none !important; }
+          .payment-list-row {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 10px 12px !important;
+            margin: 9px 10px !important;
+            padding: 13px 12px !important;
+            border: 1px solid #e5ecf8 !important;
+            border-left: 4px solid var(--payment-accent, #dbeafe) !important;
+            border-radius: 15px !important;
+            box-shadow: 0 2px 8px rgba(0,47,118,0.05);
+          }
+          .payment-list-row > :first-child { grid-column: 1 / -1 !important; padding-bottom: 9px; border-bottom: 1px solid #edf2fa; }
+          .payment-list-row > :nth-child(2),
+          .payment-list-row > :nth-child(3),
+          .payment-list-row > :nth-child(4),
+          .payment-list-row > :nth-child(5) { min-width: 0 !important; overflow-wrap: anywhere; }
+          .payment-list-row > :nth-child(2)::before,
+          .payment-list-row > :nth-child(3)::before,
+          .payment-list-row > :nth-child(4)::before,
+          .payment-list-row > :nth-child(5)::before {
+            display: block;
+            margin-bottom: 4px;
+            color: #94a3b8;
+            font-size: 9px;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+          }
+          .payment-list-row > :nth-child(2)::before { content: "Payment details"; }
+          .payment-list-row > :nth-child(3)::before { content: "Latest payment"; }
+          .payment-list-row > :nth-child(4)::before { content: "Status"; }
+          .payment-list-row > :nth-child(5)::before { content: "Actions"; }
+          .payment-list-row > :last-child.payment-list-actions { justify-content: flex-start !important; align-content: flex-start; gap: 6px !important; }
+          .payment-list-row > :last-child.payment-list-actions button { max-width: 100%; padding: 6px 8px !important; font-size: 11px !important; }
+        }
+        @media (max-width: 640px) {
           .payment-detail-overlay { align-items: flex-start !important; padding: 8px !important; }
           .payment-detail-modal { max-height: calc(100dvh - 16px) !important; border-radius: 18px !important; }
           .payment-detail-header { position: relative !important; align-items: flex-start !important; flex-wrap: wrap !important; gap: 12px !important; padding: 16px !important; }
@@ -3842,7 +3878,7 @@ function AdminPaymentsPageInner() {
 
             <div style={{ background: "white", borderRadius: "20px", border: "1px solid #e2e8f0", boxShadow: "0 2px 12px rgba(0,47,118,0.06)", overflow: "hidden" }}>
               {/* Header */}
-              <div style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "12px 24px", background: "#f8faff", borderBottom: "1px solid #e8efff" }}>
+              <div className="payment-list-header" style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "12px 24px", background: "#f8faff", borderBottom: "1px solid #e8efff" }}>
                 {["Parent & Student", "Payment Details", "Latest Payment", "Status", "Actions"].map((h, i) => (
                   <div key={i} style={{ fontSize: "11px", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.6px", textAlign: h === "Actions" ? "right" : "left" }}>{h}</div>
                 ))}
@@ -3885,12 +3921,12 @@ function AdminPaymentsPageInner() {
                 return (
                   <m.div
                     key={g.key}
-                    className="pay-row"
+                    className="pay-row payment-list-row"
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: Math.min(idx, 20) * 0.025 }}
                     onClick={() => openDetail(focus)}
-                    style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "15px 24px 15px 20px", borderLeft: `4px solid ${accent}`, borderBottom: idx < paginatedPayments.length - 1 ? "1px solid #f1f5f9" : "none", alignItems: "center", background: "white", cursor: "pointer" }}
+                    style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "15px 24px 15px 20px", borderLeft: `4px solid ${accent}`, ["--payment-accent" as string]: accent, borderBottom: idx < paginatedPayments.length - 1 ? "1px solid #f1f5f9" : "none", alignItems: "center", background: "white", cursor: "pointer" }}
                   >
                     {/* Parent & student col */}
                     <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
@@ -3983,7 +4019,7 @@ function AdminPaymentsPageInner() {
                     </div>
 
                     {/* Actions col */}
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <div className="payment-list-actions" style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
                       <button onClick={(e) => { e.stopPropagation(); openDetail(focus); }} style={{ padding: "6px 10px", borderRadius: "8px", background: "#eff6ff", color: "#0050d5", fontSize: "12px", fontWeight: 700, border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "4px" }} title="All payments, receipt and ledger for this student">
                         🧾 Details
                       </button>
@@ -4104,7 +4140,7 @@ function AdminPaymentsPageInner() {
 
           <div style={{ background: "white", borderRadius: "20px", border: "1px solid #e2e8f0", boxShadow: "0 2px 12px rgba(0,47,118,0.06)", overflow: "hidden" }}>
             {/* Header */}
-            <div style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "12px 24px", background: "#f8faff", borderBottom: "1px solid #e8efff" }}>
+            <div className="payment-list-header" style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "12px 24px", background: "#f8faff", borderBottom: "1px solid #e8efff" }}>
               {["Parent & Student", "Payment Details", "Latest Payment", "Status", "Actions"].map((h) => (
                 <div key={h} style={{ fontSize: "11px", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.6px", textAlign: h === "Actions" ? "right" : "left" }}>{h}</div>
               ))}
@@ -4158,13 +4194,13 @@ function AdminPaymentsPageInner() {
                 return (
                   <m.div
                     key={r.id}
-                    className={noReceipt ? "pay-row record-row" : "pay-row"}
+                    className={noReceipt ? "pay-row record-row payment-list-row" : "pay-row payment-list-row"}
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: Math.min(idx, 20) * 0.025 }}
                     onClick={openRow}
                     title={noReceipt ? "No receipt yet. Click to record this family's payment." : "Open payment details"}
-                    style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "15px 24px 15px 20px", borderLeft: `4px solid ${accent}`, borderBottom: idx < renewalRows.length - 1 ? "1px solid #f1f5f9" : "none", alignItems: "center", background: "white", cursor: "pointer" }}
+                    style={{ display: "grid", gridTemplateColumns: PAY_GRID, padding: "15px 24px 15px 20px", borderLeft: `4px solid ${accent}`, ["--payment-accent" as string]: accent, borderBottom: idx < renewalRows.length - 1 ? "1px solid #f1f5f9" : "none", alignItems: "center", background: "white", cursor: "pointer" }}
                   >
                     {/* Parent & student */}
                     <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
@@ -4272,7 +4308,7 @@ function AdminPaymentsPageInner() {
                     </div>
 
                     {/* Actions */}
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <div className="payment-list-actions" style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
                       {noReceipt ? (
                         <>
                           <button
