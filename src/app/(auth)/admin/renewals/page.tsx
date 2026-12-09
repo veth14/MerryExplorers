@@ -113,12 +113,15 @@ export default function RenewalsPage() {
       Number(found?.targetAdventure) ||
       Number((String(found?.targetProgram || "").match(/adventure\s*(\d+)/i) || [])[1]) ||
       (legacyMatch ? Number(legacyMatch[1]) + 1 : null);
-    const prevAdv = targetAdv && targetAdv > 1 ? targetAdv - 1 : null;
+    const targetAdvYear = Number(found?.targetAdventureYear) || null;
+    const prevAdv = targetAdv ? (targetAdv > 1 ? targetAdv - 1 : 3) : null;
+    const previousYear = targetAdvYear && targetAdv === 1 ? targetAdvYear - 1 : targetAdvYear;
     return {
       targetAdv,
+      targetAdvYear,
       prevAdv,
-      targetLabel: targetAdv ? `Adventure ${targetAdv}` : "upcoming adventure",
-      previousLabel: prevAdv ? `Adventure ${prevAdv}` : "previous adventure",
+      targetLabel: targetAdv ? `Adventure ${targetAdv}${targetAdvYear ? ` · ${targetAdvYear}` : ""}` : "upcoming adventure",
+      previousLabel: prevAdv ? `Adventure ${prevAdv}${previousYear ? ` · ${previousYear}` : ""}` : "previous adventure",
       name: found?.name || (targetAdv ? `Adventure ${targetAdv} Renewal` : "No active renewal period"),
     };
   }, [periods, selectedPeriod]);
@@ -936,7 +939,7 @@ export default function RenewalsPage() {
               >
                 {periods.length ? periods.map((p) => (
                   <option key={p.slug} value={p.slug}>
-                    {p.name}{p.isActive ? " · Current" : ""}
+                    {p.name}{p.targetAdventureYear ? ` · ${p.targetAdventureYear}` : ""}{p.isActive ? " · Current" : ""}
                   </option>
                 )) : <option value="">{loading ? "Loading renewal periods…" : "No renewal periods available"}</option>}
               </select>
@@ -1472,7 +1475,7 @@ export default function RenewalsPage() {
                     <th className="py-3.5 px-4">Contact Details</th>
                     <th className="py-3.5 px-4">Explorer (Child)</th>
                     <th className="py-3.5 px-4">Adventure History</th>
-                    <th className="py-3.5 px-4">Renewing To (Adv {currentPeriodConfig.targetAdv ?? "—"})</th>
+                    <th className="py-3.5 px-4">Renewing To ({currentPeriodConfig.targetAdv ? `Adventure ${currentPeriodConfig.targetAdv}${currentPeriodConfig.targetAdvYear ? ` · ${currentPeriodConfig.targetAdvYear}` : ""}` : "Adventure —"})</th>
                     <th className="py-3.5 px-4">Renewal Status</th>
                     <th className="py-3.5 px-4">Email Logs</th>
                     <th className="py-3.5 px-4">Notes</th>
@@ -1752,7 +1755,7 @@ export default function RenewalsPage() {
 
                 <div>
                   <label className="block text-[12px] font-bold text-slate-600 mb-1">
-                    Renewing To (Adv {currentPeriodConfig.targetAdv ?? "—"}) *
+                    Renewing To ({currentPeriodConfig.targetAdv ? `Adventure ${currentPeriodConfig.targetAdv}${currentPeriodConfig.targetAdvYear ? ` · ${currentPeriodConfig.targetAdvYear}` : ""}` : "Adventure —"}) *
                   </label>
                   <select
                     value={formRenewingTo}

@@ -17,7 +17,13 @@ function getConfiguredRenewalTarget(programs: any[]) {
     ? targetAdventureYear > currentAdventureYear ? 1 : currentAdventure + 1
     : currentAdventure + 1;
 
-  return { targetAdventure, targetAdventureYear, nextAdventureStart };
+  return {
+    currentAdventure,
+    currentAdventureYear,
+    targetAdventure,
+    targetAdventureYear,
+    nextAdventureStart,
+  };
 }
 
 // GET /api/renewals/periods
@@ -42,10 +48,18 @@ export async function GET(request: Request) {
         const targetAdventureFromName = Number((String(p.targetProgram || "").match(/adventure\s*(\d+)/i) || [])[1]);
         const legacyPreviousAdventure = Number((String(p.slug || "").match(/^adventure-(\d+)-renewal$/i) || [])[1]);
         const targetAdventure = Number(p.targetAdventure) || targetAdventureFromName || (legacyPreviousAdventure ? legacyPreviousAdventure + 1 : null);
+        const storedTargetAdventureYear = Number(p.targetAdventureYear || p.adventureYear) || null;
+        const targetAdventureYear = storedTargetAdventureYear || (
+          targetAdventure === configuredTarget.currentAdventure
+            ? configuredTarget.currentAdventureYear
+            : targetAdventure === configuredTarget.targetAdventure
+              ? configuredTarget.targetAdventureYear
+              : null
+        );
         return {
           ...p,
           targetAdventure,
-          targetAdventureYear: Number(p.targetAdventureYear || p.adventureYear) || null,
+          targetAdventureYear,
           _id: p._id.toString(),
         };
       }),
