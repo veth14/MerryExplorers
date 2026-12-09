@@ -1529,23 +1529,17 @@ export default function RenewalsPage() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-[12px]">
-                          <div className="flex flex-wrap gap-1 min-w-[160px]">
+                          <div className="min-w-[120px] max-w-[240px] truncate whitespace-nowrap text-[11.5px] font-semibold text-[#002f76]">
                             {f.adventures && f.adventures.length > 0 ? (
-                              f.adventures.map((adv, idx) => (
-                                <span
-                                  key={idx}
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-1 text-[11.5px] font-medium text-[#002f76] whitespace-nowrap shadow-xs"
-                                  title={`Registered in ${adv.program}`}
-                                >
-                                  <strong className="font-extrabold text-[#0033a0]">{adv.adventure}:</strong> {adv.program}
-                                </span>
-                              ))
+                              <span title={f.adventures.map((adv) => `${adv.adventure}: ${adv.program}`).join(" · ")}>
+                                {f.adventures.map((adv) => adv.adventure.replace(/^Adventure\s*/i, "Adv ")).join(" · ")}
+                              </span>
                             ) : f.previousProgram ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 border border-blue-200/70 px-2.5 py-1 text-[11.5px] font-medium text-[#002f76] whitespace-nowrap shadow-xs">
-                                <strong className="font-extrabold text-[#0033a0]">{currentPeriodConfig.prevAdv ? `Adventure ${currentPeriodConfig.prevAdv}` : "Previous cycle"}:</strong> {f.previousProgram}
+                              <span title={`${currentPeriodConfig.prevAdv ? `Adventure ${currentPeriodConfig.prevAdv}` : "Previous cycle"}: ${f.previousProgram}`}>
+                                {currentPeriodConfig.prevAdv ? `Adv ${currentPeriodConfig.prevAdv}` : "Previous cycle"}
                               </span>
                             ) : (
-                              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] text-slate-500 font-medium whitespace-nowrap">
+                              <span className="text-slate-500">
                                 {currentPeriodConfig.prevAdv ? `Adventure ${currentPeriodConfig.prevAdv}` : "Previous cycle"}
                               </span>
                             )}
