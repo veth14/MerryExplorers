@@ -273,7 +273,9 @@ export function UploadReceiptModal({
         }
 
         onSuccess(
-          `Payment receipt attached and registration verified for ${registration.childInfo.firstName}! ${sendEmail ? "📧 Confirmation email sent." : ""}`
+          sendEmail
+            ? `Payment receipt attached, registration verified, and confirmation email sent for ${registration.childInfo.firstName}.`
+            : `Payment receipt attached and registration verified for ${registration.childInfo.firstName}. Registration confirmation was skipped; the payment acknowledgment remains enabled.`
         );
       } else {
         onSuccess(
@@ -528,17 +530,22 @@ export function UploadReceiptModal({
               </label>
 
               {verifyNow && (
-                <label className="flex items-center gap-2.5 pl-6 pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={sendEmail}
-                    onChange={(e) => setSendEmail(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
-                  />
-                  <span className="text-[11.5px] font-bold text-slate-700">
-                    📧 Email confirmation to parent ({registration.parentInfo.email})
-                  </span>
-                </label>
+                <div className="pl-6 pt-1">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={sendEmail}
+                      onChange={(e) => setSendEmail(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                    />
+                    <span className="text-[11.5px] font-bold text-slate-700">
+                      📧 Send registration confirmation email ({registration.parentInfo.email})
+                    </span>
+                  </label>
+                  <p className="pl-6 pt-1 text-[11px] text-slate-500">
+                    Uncheck to send only the payment received acknowledgment and skip the “you&apos;re registered” email.
+                  </p>
+                </div>
               )}
             </div>
 

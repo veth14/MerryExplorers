@@ -106,6 +106,7 @@ export async function POST(
     const { actorUid, actorName, actorRole } = body;
     const resendConfirmation = body.emailAction === "resendConfirmation";
     const previewConfirmation = body.emailAction === "previewConfirmation";
+    const shouldSendConfirmationEmail = body.sendEmail !== false || resendConfirmation;
 
     const { db } = await connectToDatabase();
 
@@ -418,7 +419,7 @@ export async function POST(
         });
       }
 
-      if (recipientEmail) {
+      if (recipientEmail && shouldSendConfirmationEmail) {
         const transporter = nodemailer.createTransport({
           service: "gmail",
           auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
