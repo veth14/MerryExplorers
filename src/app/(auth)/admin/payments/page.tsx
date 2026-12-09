@@ -3798,7 +3798,7 @@ function AdminPaymentsPageInner() {
               ? `${filtered.length} of ${allGroups.length} students`
               : view === "next"
                 ? `${renewalRows.length} of ${renewalRowsAll.length} registrations`
-                : `${pastGroups.count} payments · ${pastGroups.unpaidCount} unpaid registrations`}
+                : `${pastGroups.count} payments · ${pastGroups.unpaidCount} registered only · no 60% payment`}
         </div>
       </div>
 
@@ -4399,7 +4399,7 @@ function AdminPaymentsPageInner() {
                       <div style={{ fontWeight: 800, fontSize: "15px", color: "#002f76" }}>Adventure {num} · {year}</div>
                       <div style={{ fontSize: "11px", color: "#94a3b8" }}>
                         {range ? `${fmtDate(range.start)} — ${fmtDate(range.end)} · ` : ""}
-                        {items.length} payment{items.length !== 1 ? "s" : ""} · {unpaid.length} unpaid registration{unpaid.length !== 1 ? "s" : ""} from {families} {families !== 1 ? "families" : "family"}
+                        {items.length} payment{items.length !== 1 ? "s" : ""} · {unpaid.length} registered only · no 60% payment · {families} {families !== 1 ? "families" : "family"}
                       </div>
                     </div>
                   </div>
@@ -4440,15 +4440,16 @@ function AdminPaymentsPageInner() {
                   {unpaid.map((r) => (
                     <div
                       key={`unpaid-${r.id}`}
-                      style={{ display: "grid", gridTemplateColumns: "2fr 1.2fr 1fr 0.8fr 1fr", padding: "12px 24px", borderBottom: "1px solid #f1f5f9", alignItems: "center", background: "#fffdf7" }}
+                      style={{ display: "grid", gridTemplateColumns: "2fr 1.2fr 1fr 0.8fr 1fr", padding: "12px 24px", borderBottom: "1px solid #f1f5f9", borderLeft: "4px solid #f59e0b", alignItems: "center", background: "#fffaf0" }}
                     >
                       <div>
                         <div style={{ fontWeight: 700, fontSize: "13px", color: "#002f76" }}>{fullChildName(r) || "Student name not set"}</div>
                         <div style={{ fontSize: "11px", color: "#94a3b8" }}>{r.parentInfo?.name || r.parentInfo?.email || "—"}</div>
+                          <div style={{ marginTop: "3px", fontSize: "10px", fontWeight: 700, color: "#b45309" }}>Registration submitted · no payment recorded</div>
                       </div>
-                      <div><span style={tagStyle("#eff6ff", "#0050d5")}>REGISTRATION</span></div>
+                      <div><span style={tagStyle("#fef3c7", "#92400e")}>REGISTERED ONLY</span></div>
                       <div style={{ fontWeight: 700, fontSize: "13px", color: "#94a3b8" }}>—</div>
-                      <div style={{ fontWeight: 800, fontSize: "11px", color: "#b45309" }}>NOT PAID</div>
+                      <div><span style={tagStyle("#ffedd5", "#c2410c")}>NO 60% PAYMENT</span></div>
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px" }}>
                         <span style={{ fontSize: "11px", color: "#64748b" }}>
                           {fmtDateTime(r.submittedAt || r.createdAt).split(",").slice(0, 2).join(",")}
