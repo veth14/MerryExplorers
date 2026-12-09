@@ -362,6 +362,7 @@ export async function POST(request: Request) {
     const adventureSetting = getProgramAdventureSetting(program, adventureSettings);
     // Determine target adventure for registration (check isRenewal & active renewal period first)
     let targetAdventureNumber: number | null = null;
+    let activePeriodTargetYear: number | null = null;
     if (isRenewal) {
       if (typeof data.targetAdventure === "number") {
         targetAdventureNumber = data.targetAdventure;
@@ -372,6 +373,7 @@ export async function POST(request: Request) {
         );
         if (activePeriod?.targetAdventure) {
           targetAdventureNumber = Number(activePeriod.targetAdventure);
+          activePeriodTargetYear = Number(activePeriod.targetAdventureYear) || null;
         } else if (adventureSetting) {
           targetAdventureNumber = (adventureSetting.currentAdventure ?? 2) + 1;
         }
@@ -379,7 +381,7 @@ export async function POST(request: Request) {
     }
     const adventureNumber = targetAdventureNumber
       || (adventureSetting ? getTargetRegistrationAdventureNumber(program, adventureSettings) : null);
-    const explicitTargetYear = Number(data.targetAdventureYear) || null;
+    const explicitTargetYear = (isRenewal && activePeriodTargetYear) || Number(data.targetAdventureYear) || null;
     const configuredCurrentYear = Number(adventureSetting?.currentAdventureYear) || Number(adventureSetting?.adventureStartDate?.slice(0, 4)) || 2026;
     const adventureStartDate = targetAdventureNumber && adventureSetting?.nextAdventureStart
       ? adventureSetting.nextAdventureStart

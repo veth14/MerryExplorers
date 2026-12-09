@@ -15,6 +15,12 @@ type RenewalPeriod = {
   isActive?: boolean;
 };
 
+type ConfiguredRenewalTarget = {
+  targetAdventure: number;
+  targetAdventureYear: number;
+  nextAdventureStart: string | null;
+};
+
 async function adminFetch(input: RequestInfo | URL, init: RequestInit = {}) {
   await auth.authStateReady();
   const currentUser = auth.currentUser;
@@ -26,12 +32,12 @@ async function adminFetch(input: RequestInfo | URL, init: RequestInit = {}) {
 
 export function RenewalPeriodsManager() {
   const [periods, setPeriods] = useState<RenewalPeriod[]>([]);
+  const [configuredTarget, setConfiguredTarget] = useState<ConfiguredRenewalTarget | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [name, setName] = useState("");
-  const [targetAdventure, setTargetAdventure] = useState(2);
 
   const loadPeriods = useCallback(async () => {
     setLoading(true);
@@ -41,6 +47,7 @@ export function RenewalPeriodsManager() {
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || "Could not load renewal periods.");
       setPeriods(data.data || []);
+      setConfiguredTarget(data.configuredTarget || null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Could not load renewal periods.");
     } finally {
@@ -66,14 +73,11 @@ export function RenewalPeriodsManager() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
-          targetAdventure,
-          targetProgram: `Adventure ${targetAdventure}`,
         }),
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || "Could not create this period.");
       setName("");
-      setTargetAdventure((value) => value + 1);
       setIsCreating(false);
       await loadPeriods();
     } catch (createError) {
@@ -159,25 +163,31 @@ export function RenewalPeriodsManager() {
                   autoFocus
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder={`e.g. Adventure ${targetAdventure} Renewal`}
+                  placeholder={`e.g. Adventure ${configuredTarget?.targetAdventure ?? "?"} Renewal`}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-[13px] font-medium outline-none focus:border-[#0033A0] focus:ring-2 focus:ring-[#0033A0]/10"
                 />
               </label>
               <label className="block text-[12px] font-bold text-slate-700">
                 Target adventure
-                <input
-                  type="number"
-                  min={1}
-                  value={targetAdventure}
-                  onChange={(event) => setTargetAdventure(Math.max(1, Number(event.target.value) || 1))}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-[13px] font-medium outline-none focus:border-[#0033A0] focus:ring-2 focus:ring-[#0033A0]/10"
-                />
+                <div className="mt-1.5 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-3">
+                  <p className="text-[15px] font-extrabold text-[#0033A0]">
+                    {configuredTarget
+                      ? `Adventure ${configuredTarget.targetAdventure} · ${configuredTarget.targetAdventureYear}`
+                      : "Loading program settings…"}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-slate-600">
+                    {configuredTarget?.nextAdventureStart
+                      ? `Next start: ${new Date(`${configuredTarget.nextAdventureStart.slice(0, 10)}T12:00:00`).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" })}`
+                      : "Set the next Adventure start date in Programs first."}
+                    {" "}This target is fetched from the current Programs settings.
+                  </p>
+                </div>
               </label>
               {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-semibold text-rose-700">{error}</p>}
             </div>
             <div className="shrink-0 flex justify-end gap-2 border-t border-slate-100 bg-white px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4">
               <button type="button" disabled={saving} onClick={() => setIsCreating(false)} className="rounded-xl px-4 py-2.5 text-[12.5px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={saving} className="rounded-xl bg-[#0033A0] px-5 py-2.5 text-[12.5px] font-bold text-white shadow-sm hover:bg-[#002f76] disabled:opacity-50">
+              <button type="submit" disabled={saving || !configuredTarget?.nextAdventureStart} className="rounded-xl bg-[#0033A0] px-5 py-2.5 text-[12.5px] font-bold text-white shadow-sm hover:bg-[#002f76] disabled:opacity-50">
                 {saving ? "Creating…" : "Create Period"}
               </button>
             </div>

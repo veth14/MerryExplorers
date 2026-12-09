@@ -114,7 +114,9 @@ export async function GET(request: Request) {
     const adventureNumber = targetAdventureFromPeriod
       || (programSetting ? getTargetRegistrationAdventureNumber(currentProgram, settings) : 2);
     const adventureStartDate = programSetting ? getRegistrationAdventureStartDate(currentProgram, settings) : null;
-    const adventureYear = adventureStartDate ? Number(adventureStartDate.slice(0, 4)) : getTargetRegistrationAdventureYear(currentProgram, settings);
+    const adventureYear = Number(activePeriod?.targetAdventureYear) || (adventureStartDate
+      ? Number(adventureStartDate.slice(0, 4))
+      : getTargetRegistrationAdventureYear(currentProgram, settings));
     const cycleQuery: Record<string, unknown>[] = getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
     const activeCurrentCycleReg = regOr.length > 0
       ? await db.collection("student_registrations").findOne({
