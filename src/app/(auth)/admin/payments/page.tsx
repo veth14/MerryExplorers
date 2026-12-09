@@ -782,7 +782,7 @@ function AdminPaymentsPageInner() {
   // ── Manual encoding state ──
   const [manualOpen, setManualOpen] = useState(false);
   const [manualAdventureMode, setManualAdventureMode] = useState<"past" | "current" | "next">("current");
-  const [form, setForm] = useState({ ...EMPTY_FORM, paidOn: todayIso() });
+  const [form, setForm] = useState({ ...EMPTY_FORM });
   const [receiptFiles, setReceiptFiles] = useState<Array<{ data: string; name: string; file: File }>>([]);
   const receipt = receiptFiles[0]?.data ?? null;
   const [parentFilter, setParentFilter] = useState("");
@@ -955,7 +955,6 @@ function AdminPaymentsPageInner() {
     // Reset the form and pre-populate the known fields
     setForm({
       ...EMPTY_FORM,
-      paidOn: todayIso(),
       type: "registration",
       registrationId: regId,
       amountPaid: amount,
@@ -1661,7 +1660,7 @@ function AdminPaymentsPageInner() {
   const setF = (patch: Partial<typeof EMPTY_FORM>) => setForm((f) => ({ ...f, ...patch }));
 
   function openManual() {
-    setForm({ ...EMPTY_FORM, paidOn: todayIso() });
+    setForm({ ...EMPTY_FORM });
     setReceiptFiles([]);
     setParentFilter("");
     setManualError("");
@@ -1680,7 +1679,6 @@ function AdminPaymentsPageInner() {
   function openManualFor(r: any) {
     setForm({
       ...EMPTY_FORM,
-      paidOn: todayIso(),
       type: "registration",
       registrationId: r.id,
       previousAdventureBalance: typeof r.previousAdventureBalance === "number" ? String(r.previousAdventureBalance) : "",
@@ -3442,6 +3440,11 @@ function AdminPaymentsPageInner() {
                     <div>
                       <span style={label}>Date paid</span>
                       <DatePickerField max={todayIso()} value={form.paidOn} onChange={(date) => { paidOnTouched.current = true; setF({ paidOn: date }); }} style={input} />
+                      <div style={{ marginTop: "5px", fontSize: "10.5px", lineHeight: 1.4, color: form.paidOn ? "#64748b" : "#b45309" }}>
+                        {form.paidOn
+                          ? `Use the date printed on the receipt. Interest is calculated from ${fmtDate(form.paidOn)}, even if you encode it later.`
+                          : "Check the receipt for the payment date. This date is required for the interest calculation."}
+                      </div>
                     </div>
                   </div>
                   {ocrAmount != null && (
