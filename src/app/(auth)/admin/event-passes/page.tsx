@@ -114,6 +114,7 @@ export default function AdminEventPassesPage() {
   // Edit attendee name state
   const [editingAttendeeId, setEditingAttendeeId] = useState<string | null>(null);
   const [editingAttendeeName, setEditingAttendeeName] = useState("");
+  const [undoCheckinTarget, setUndoCheckinTarget] = useState<{ orderId: string; attendeeId: string; fullName: string } | null>(null);
 
   const { data, isLoading, mutate } = useSWR<{
     success: boolean;
@@ -250,6 +251,17 @@ export default function AdminEventPassesPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function confirmUndoCheckin() {
+    if (!undoCheckinTarget) return;
+    const target = undoCheckinTarget;
+    const result = await runPatchAction(
+      target.orderId,
+      { action: "toggle_checkin", attendeeId: target.attendeeId, checkedIn: false },
+      () => `↩️ ${target.fullName}'s check-in was undone; the ticket can be scanned again.`
+    );
+    if (result) setUndoCheckinTarget(null);
   }
 
   async function runPermanentDelete(orderId: string) {
@@ -968,14 +980,7 @@ export default function AdminEventPassesPage() {
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => {
-                                if (!window.confirm(`Undo ${att.fullName}'s check-in? Their ticket will be ready to scan again.`)) return;
-                                runPatchAction(
-                                  selectedOrder.id!,
-                                  { action: "toggle_checkin", attendeeId: att.id, checkedIn: false },
-                                  () => `↩️ ${att.fullName}'s check-in was undone; the ticket can be scanned again.`
-                                );
-                              }}
+                              onClick={() => setUndoCheckinTarget({ orderId: selectedOrder.id!, attendeeId: att.id, fullName: att.fullName })}
                               className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
                             >
                               Undo check-in
@@ -1214,6 +1219,50 @@ export default function AdminEventPassesPage() {
             await mutate();
           }}
         />
+      )}
+
+      {undoCheckinTarget && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#071b57]/55 p-4 backdrop-blur-sm">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="undo-checkin-title"
+            aria-describedby="undo-checkin-description"
+            className="w-full max-w-md overflow-hidden rounded-3xl border-2 border-[#b6dcf5] bg-white shadow-[0_24px_80px_rgba(0,25,90,0.35)]"
+          >
+            <div className="flex items-start gap-4 bg-gradient-to-r from-[#002f76] to-[#0050d5] px-6 py-5 text-white">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-[#ffd84d] bg-white/15 text-2xl text-[#ffd84d]">↶</div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#ffd84d]">Ticket check-in</p>
+                <h2 id="undo-checkin-title" className="mt-1 text-xl font-black">Undo this check-in?</h2>
+                <p className="mt-1 text-sm font-semibold text-blue-100">{undoCheckinTarget.fullName}</p>
+              </div>
+            </div>
+            <div className="space-y-4 px-6 py-5">
+              <p id="undo-checkin-description" className="text-sm leading-6 text-slate-600">
+                This ticket will become ready to scan again. Use this if the guest was checked in by mistake or needs to re-enter.
+              </p>
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setUndoCheckinTarget(null)}
+                  className="rounded-xl border-2 border-[#cbd5e1] bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Keep check-in
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={confirmUndoCheckin}
+                  className="rounded-xl border-2 border-[#0b2a82] bg-[#ffd23f] px-4 py-2.5 text-sm font-black text-[#0b2a82] shadow-[0_3px_0_#0b2a82] hover:bg-[#ffe066] disabled:cursor-wait disabled:opacity-60"
+                >
+                  {busy ? "Undoing…" : "Yes, make ticket scannable"}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
     </AppShell>
   );
