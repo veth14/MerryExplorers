@@ -288,7 +288,7 @@ export default function RenewPage() {
 
   // Fetch slot counts
   useEffect(() => {
-    fetch("/api/registrations/slots")
+    fetch("/api/registrations/slots?target=upcoming", { cache: "no-store" })
       .then(r => r.json())
       .then(d => { if (d.success) setSlots(d.data); })
       .catch(() => { });

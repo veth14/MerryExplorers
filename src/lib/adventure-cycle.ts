@@ -174,9 +174,8 @@ export function getAdventureCycleRegistrationQuery(
     {
       adventureNumber,
       ...(year ? { adventureYear: year } : {}),
-      ...submittedAtFilter,
     },
-    ...(year ? [{ adventureNumber, ...legacyYearFilter, ...submittedAtFilter }] : []),
+    ...(year ? [{ adventureNumber, ...legacyYearFilter }] : []),
     {
       period: year ? { $in: [`adventure-${year}-${adventureNumber}`, `adventure-${adventureNumber}`] } : `adventure-${adventureNumber}`,
       ...(year ? { $or: [{ adventureYear: year }, legacyYearFilter] } : {}),

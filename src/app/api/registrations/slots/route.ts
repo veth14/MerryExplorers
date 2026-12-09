@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { PROGRAM_SLOTS } from "@/data/landing";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting, getUpcomingAdventureNumber, getUpcomingAdventureYear } from "@/lib/adventure-cycle";
 import { activeRegistrationSlotQuery, countUniqueActiveRegistrationSlots } from "@/lib/registration-slots";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/registrations/slots — Public, shows slot availability per program/class
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const upcomingCycle = new URL(request.url).searchParams.get("target") === "upcoming";
     const { db } = await connectToDatabase();
     const settingsDoc = await db.collection("settings").findOne({ _key: "renewal_settings_v2" });
     const settings = settingsDoc?.programs || [];
@@ -28,9 +29,23 @@ export async function GET() {
         const effectiveTime = typeof override.time === "string" && override.time ? override.time : cls.time;
 
         const adventureSetting = getProgramAdventureSetting(programId, settings);
-        const adventureNumber = adventureSetting ? getTargetRegistrationAdventureNumber(programId, settings, now) : null;
-        const adventureStartDate = adventureSetting ? getRegistrationAdventureStartDate(programId, settings, now) : null;
-        const adventureYear = adventureStartDate ? Number(adventureStartDate.slice(0, 4)) : getTargetRegistrationAdventureYear(programId, settings, now);
+        const masterSetting = settings.find((entry: any) => entry.programKey === "Discovery Club: Curious Explorer");
+        const upcomingStartDate = adventureSetting?.nextAdventureStart || masterSetting?.nextAdventureStart || null;
+        const adventureNumber = adventureSetting
+          ? upcomingCycle
+            ? getUpcomingAdventureNumber(programId, settings)
+            : getTargetRegistrationAdventureNumber(programId, settings, now)
+          : null;
+        const adventureStartDate = adventureSetting
+          ? upcomingCycle
+            ? upcomingStartDate ? String(upcomingStartDate).slice(0, 10) : null
+            : getRegistrationAdventureStartDate(programId, settings, now)
+          : null;
+        const adventureYear = upcomingCycle
+          ? getUpcomingAdventureYear(programId, settings)
+          : adventureStartDate
+            ? Number(adventureStartDate.slice(0, 4))
+            : getTargetRegistrationAdventureYear(programId, settings, now);
         const cycleQuery = adventureNumber === null
           ? []
           : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
