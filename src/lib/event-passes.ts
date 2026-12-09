@@ -94,6 +94,7 @@ export interface ChristmasPassOrder {
     complimentaryCount: number;
     paidOrderCodes: string[];
     complimentaryOrderCodes: string[];
+    complimentaryTicketNumbers: string[];
     totalPaid: number;
     paymentMethods: string[];
     referenceNumbers: string[];
@@ -776,6 +777,7 @@ export async function preparePassEmailBundle(
     complimentaryCount: complimentaryOrders.reduce((sum, candidate) => sum + (Number(candidate.quantity) || candidate.attendees.length), 0),
     paidOrderCodes: paidOrders.map((candidate) => candidate.orderCode),
     complimentaryOrderCodes: complimentaryOrders.map((candidate) => candidate.orderCode),
+    complimentaryTicketNumbers: complimentaryOrders.flatMap((candidate) => candidate.attendees.map((attendee) => attendee.ticketNumber).filter((number): number is string => Boolean(number))),
     totalPaid,
     paymentMethods: [...new Set(paidOrders.map((candidate) => candidate.paymentMethod).filter(Boolean))],
     referenceNumbers: [...new Set(paidOrders.map((candidate) => candidate.referenceNumber).filter(Boolean))],
@@ -864,6 +866,13 @@ export function buildPassConfirmationEmailHtml(
           : att.role === "guardian"
           ? "👨‍👩‍👧 Guardian Pass"
           : "Registered Attendee";
+      const sourceLabel = emailBundle
+        ? emailBundle.complimentaryTicketNumbers.includes(String(att.ticketNumber || ""))
+          ? `<span style="display:inline-block;margin-top:5px;padding:3px 8px;border-radius:20px;background:#dcfce7;color:#166534;font-size:10px;font-weight:900;letter-spacing:0.04em;">🎁 FREE · ADVENTURE 3</span>`
+          : emailBundle.paidOrderCodes.length
+          ? `<span style="display:inline-block;margin-top:5px;padding:3px 8px;border-radius:20px;background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:900;letter-spacing:0.04em;">💳 PAID · ADDITIONAL PASS</span>`
+          : ""
+        : "";
       return `
       <tr style="background:${idx % 2 === 0 ? "#fffef5" : "#ffffff"};">
         <td style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
@@ -874,6 +883,7 @@ export function buildPassConfirmationEmailHtml(
         <td style="padding:12px 14px;border-bottom:1px solid #fde68a;vertical-align:middle;">
           <p style="margin:0;font-size:15px;font-weight:900;color:#002f76;">${esc(att.fullName)}</p>
           <p style="margin:2px 0 0;font-size:11px;color:#64748b;font-weight:700;">${esc(roleLabel)}</p>
+          ${sourceLabel}
         </td>
         ${
           individualUrl && order.attendees.length > 1
