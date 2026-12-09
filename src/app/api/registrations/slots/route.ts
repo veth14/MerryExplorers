@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { PROGRAM_SLOTS } from "@/data/landing";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { activeRegistrationSlotQuery, countUniqueActiveRegistrationSlots } from "@/lib/registration-slots";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +30,10 @@ export async function GET() {
         const adventureSetting = getProgramAdventureSetting(programId, settings);
         const adventureNumber = adventureSetting ? getTargetRegistrationAdventureNumber(programId, settings, now) : null;
         const adventureStartDate = adventureSetting ? getRegistrationAdventureStartDate(programId, settings, now) : null;
+        const adventureYear = adventureStartDate ? Number(adventureStartDate.slice(0, 4)) : getTargetRegistrationAdventureYear(programId, settings, now);
         const cycleQuery = adventureNumber === null
           ? []
-          : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate);
+          : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
         // Keep public availability aligned with admin tracking and submission validation.
         const taken = await countUniqueActiveRegistrationSlots(
           db.collection("student_registrations"),

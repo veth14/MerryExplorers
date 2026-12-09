@@ -34,6 +34,7 @@ interface Student {
   schedule: string;
   period?: string;
   adventureNumber?: number | null;
+  adventureYear?: number | null;
   adventureStartDate?: string | null;
   activeAdventureNumber?: number | null;
   upcomingAdventureNumber?: number | null;
@@ -277,7 +278,9 @@ function CurrentAdventureCell({
         }}
       >
         {!isNonAdv && student.adventureNumber ? (
-          <span style={{ fontSize: "10px", opacity: 0.7, fontWeight: "700" }}>Adv {student.adventureNumber} ·</span>
+          <span style={{ fontSize: "10px", opacity: 0.7, fontWeight: "700" }}>
+            Adv {student.adventureNumber}{student.adventureYear ? ` · ${student.adventureYear}` : ""} ·
+          </span>
         ) : null}
         {meta?.emoji || "⭐"} {meta?.label || student.programName}
       </span>
@@ -413,7 +416,7 @@ function NextAdventureCell({
           fontSize: "11px", fontWeight: "900", color: meta?.color || "#334155",
           lineHeight: 1.2,
         }}>
-          {adventureNumber ? `Adv ${adventureNumber}` : "Upcoming"} · {meta?.label || student.programName}
+          {adventureNumber ? `Adv ${adventureNumber}${student.adventureYear ? ` · ${student.adventureYear}` : ""}` : "Upcoming"} · {meta?.label || student.programName}
         </span>
       </div>
 

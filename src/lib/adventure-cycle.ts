@@ -1,6 +1,7 @@
 export type AdventureProgramSetting = {
   programKey: string;
   currentAdventure?: number;
+  currentAdventureYear?: number;
   adventureStartDate?: string | null;
   nextAdventureStart?: string | null;
   cycleHistory?: AdventureCycleHistoryEntry[];
@@ -12,6 +13,7 @@ export type AdventureProgramSetting = {
 
 export type AdventureCycleHistoryEntry = {
   adventureNumber: number;
+  adventureYear?: number;
   startDate: string;
 };
 
@@ -66,31 +68,74 @@ function datePart(value?: string | Date | null) {
 export function upsertAdventureCycleHistory(
   history: AdventureCycleHistoryEntry[] | undefined,
   adventureNumber: number | undefined,
-  startDate?: string | null
+  startDate?: string | null,
+  adventureYear?: number
 ): AdventureCycleHistoryEntry[] {
   const cleanHistory = (Array.isArray(history) ? history : [])
     .filter((entry) => Number.isInteger(Number(entry?.adventureNumber)) && Number(entry.adventureNumber) > 0 && !!datePart(entry?.startDate))
     .map((entry) => ({
       adventureNumber: Number(entry.adventureNumber),
+      adventureYear: Number(entry.adventureYear) || Number(datePart(entry.startDate)?.slice(0, 4)),
       startDate: datePart(entry.startDate)!,
     }));
   const number = Number(adventureNumber);
   const date = datePart(startDate);
+  const year = Number(adventureYear) || Number(date?.slice(0, 4));
   if (!Number.isInteger(number) || number < 1 || !date) {
-    return cleanHistory.sort((a, b) => a.adventureNumber - b.adventureNumber);
+    return cleanHistory.sort((a, b) => (a.adventureYear ?? 0) - (b.adventureYear ?? 0) || a.adventureNumber - b.adventureNumber);
   }
-  const next = cleanHistory.filter((entry) => entry.adventureNumber !== number);
-  next.push({ adventureNumber: number, startDate: date });
-  return next.sort((a, b) => a.adventureNumber - b.adventureNumber);
+  const next = cleanHistory.filter((entry) => !(entry.adventureNumber === number && entry.adventureYear === year));
+  next.push({ adventureNumber: number, adventureYear: year, startDate: date });
+  return next.sort((a, b) => (a.adventureYear ?? 0) - (b.adventureYear ?? 0) || a.adventureNumber - b.adventureNumber);
 }
 
 export function getAdventureStartFromHistory(
   program: string,
   adventureNumber: number,
-  settings: AdventureProgramSetting[]
+  settings: AdventureProgramSetting[],
+  adventureYear?: number
 ) {
   const programSetting = getProgramAdventureSetting(program, settings);
-  return datePart(programSetting?.cycleHistory?.find((entry) => Number(entry.adventureNumber) === adventureNumber)?.startDate);
+  return datePart(programSetting?.cycleHistory?.find((entry) =>
+    Number(entry.adventureNumber) === adventureNumber &&
+    (!adventureYear || Number(entry.adventureYear || datePart(entry.startDate)?.slice(0, 4)) === adventureYear)
+  )?.startDate);
+}
+
+export function getCurrentAdventureYear(program: string, settings: AdventureProgramSetting[], now = new Date()) {
+  const setting = getProgramAdventureSetting(program, settings);
+  const master = settings.find((entry) => entry.programKey === "Discovery Club: Curious Explorer");
+  const masterNextStart = datePart(master?.nextAdventureStart);
+  const savedYear = Number(setting?.currentAdventureYear) || Number(datePart(setting?.adventureStartDate)?.slice(0, 4));
+  const year = masterNextStart && manilaDate(now) >= masterNextStart && Number(masterNextStart.slice(0, 4)) > savedYear
+    ? Number(masterNextStart.slice(0, 4))
+    : savedYear;
+  return Number.isInteger(year) && year >= 2000 ? year : 2026;
+}
+
+export function getUpcomingAdventureYear(program: string, settings: AdventureProgramSetting[]) {
+  const setting = getProgramAdventureSetting(program, settings);
+  const master = settings.find((entry) => entry.programKey === "Discovery Club: Curious Explorer");
+  const upcoming = datePart(setting?.nextAdventureStart) || datePart(master?.nextAdventureStart);
+  return upcoming ? Number(upcoming.slice(0, 4)) : getCurrentAdventureYear(program, settings);
+}
+
+export function getTargetRegistrationAdventureYear(program: string, settings: AdventureProgramSetting[], now = new Date()) {
+  const setting = getProgramAdventureSetting(program, settings);
+  const master = settings.find((entry) => entry.programKey === "Discovery Club: Curious Explorer");
+  const upcoming = datePart(setting?.nextAdventureStart) || datePart(master?.nextAdventureStart);
+  const currentYear = getCurrentAdventureYear(program, settings, now);
+  if (!upcoming) return currentYear;
+  const today = manilaDate(now);
+  const opens = dateBefore(upcoming, 14);
+  return today >= opens && today < upcoming ? Number(upcoming.slice(0, 4)) : currentYear;
+}
+
+export function getUpcomingAdventureNumber(program: string, settings: AdventureProgramSetting[]) {
+  const current = getCurrentAdventureNumber(program, settings);
+  return getUpcomingAdventureYear(program, settings) > getCurrentAdventureYear(program, settings)
+    ? 1
+    : current + 1;
 }
 
 export function getProgramAdventureSetting(
@@ -103,7 +148,8 @@ export function getProgramAdventureSetting(
 
 export function getAdventureCycleRegistrationQuery(
   adventureNumber: number,
-  adventureStartDate: string | null
+  adventureStartDate: string | null,
+  adventureYear?: number
 ) {
   // Renewals open 14 days before an Adventure starts. Include registrations
   // made during that window, but keep earlier Adventure 1 records out of Adv 2.
@@ -117,14 +163,23 @@ export function getAdventureCycleRegistrationQuery(
   const submittedAtFilter = cleanMinDate
     ? { submittedAt: { $gte: new Date(`${cleanMinDate}T00:00:00+08:00`) } }
     : {};
+  const year = adventureYear || Number(adventureStartDate?.slice(0, 4));
+  const fromYear = year ? new Date(`${year}-01-01T00:00:00+08:00`) : null;
+  const toYear = year ? new Date(`${year + 1}-01-01T00:00:00+08:00`) : null;
+  const legacyYearFilter = fromYear && toYear
+    ? { adventureYear: { $exists: false }, adventureStartDate: { $gte: `${year}-01-01`, $lt: `${year + 1}-01-01` } }
+    : { adventureYear: { $exists: false } };
 
   return [
     {
       adventureNumber,
+      ...(year ? { adventureYear: year } : {}),
       ...submittedAtFilter,
     },
+    ...(year ? [{ adventureNumber, ...legacyYearFilter, ...submittedAtFilter }] : []),
     {
-      period: `adventure-${adventureNumber}`,
+      period: year ? { $in: [`adventure-${year}-${adventureNumber}`, `adventure-${adventureNumber}`] } : `adventure-${adventureNumber}`,
+      ...(year ? { $or: [{ adventureYear: year }, legacyYearFilter] } : {}),
       ...submittedAtFilter,
     },
     ...(adventureStartDate
@@ -147,7 +202,9 @@ export function getCurrentAdventureNumber(
   const masterNextStart = datePart(master?.nextAdventureStart);
   if (masterNextStart && manilaDate(now) >= masterNextStart) {
     const masterNumber = Number(master?.currentAdventure);
-    const nextNumber = Number.isInteger(masterNumber) && masterNumber > 0 ? masterNumber + 1 : currentNumber + 1;
+    const currentYear = Number(master?.currentAdventureYear) || Number(datePart(master?.adventureStartDate)?.slice(0, 4)) || 2026;
+    const nextYear = Number(masterNextStart.slice(0, 4));
+    const nextNumber = nextYear > currentYear ? 1 : Number.isInteger(masterNumber) && masterNumber > 0 ? masterNumber + 1 : currentNumber + 1;
     return nextNumber;
   }
 
@@ -165,7 +222,7 @@ export function getCurrentAdventureStartDate(
   if (masterNextStart && manilaDate(now) >= masterNextStart) {
     return datePart(programSetting?.nextAdventureStart) || masterNextStart;
   }
-  return datePart(programSetting?.adventureStartDate) || getAdventureStartFromHistory(program, getCurrentAdventureNumber(program, settings, now), settings) || (
+  return datePart(programSetting?.adventureStartDate) || getAdventureStartFromHistory(program, getCurrentAdventureNumber(program, settings, now), settings, getCurrentAdventureYear(program, settings)) || (
     getCurrentAdventureNumber(program, settings, now) === 2 ? LEGACY_ADVENTURE_2_START : null
   );
 }
@@ -188,7 +245,7 @@ export function getTargetRegistrationAdventureNumber(
   const registrationOpenDate = upcomingStart ? dateBefore(upcomingStart, 14) : null;
 
   return upcomingStart && registrationOpenDate && today >= registrationOpenDate && today < upcomingStart
-    ? currentNumber + 1
+    ? Number(upcomingStart.slice(0, 4)) > getCurrentAdventureYear(program, settings, now) ? 1 : currentNumber + 1
     : currentNumber;
 }
 
@@ -199,7 +256,10 @@ export function getRegistrationAdventureStartDate(
 ) {
   const currentNumber = getCurrentAdventureNumber(program, settings, now);
   const registrationNumber = getTargetRegistrationAdventureNumber(program, settings, now);
-  if (registrationNumber > currentNumber) {
+  if (
+    registrationNumber > currentNumber ||
+    getTargetRegistrationAdventureYear(program, settings, now) > getCurrentAdventureYear(program, settings, now)
+  ) {
     const programSetting = getProgramAdventureSetting(program, settings);
     const master = settings.find((entry) => entry.programKey === "Discovery Club: Curious Explorer");
     return datePart(programSetting?.nextAdventureStart) || datePart(master?.nextAdventureStart);
@@ -235,7 +295,7 @@ export function getAdventureCycleTimeline(
   const upcomingAdventureNumber = startsInFuture
     ? configuredNumber
     : nextStart && nextStart > today
-      ? (activeAdventureNumber ?? configuredNumber) + 1
+      ? Number(nextStart.slice(0, 4)) > getCurrentAdventureYear(program, settings, now) ? 1 : (activeAdventureNumber ?? configuredNumber) + 1
       : null;
   const upcomingAdventureStartDate = startsInFuture ? configuredStart : (upcomingAdventureNumber ? nextStart : null);
 
@@ -254,22 +314,40 @@ export function getAdventureStartDateForNumber(
   program: string,
   adventureNumber: number | null,
   settings: AdventureProgramSetting[],
-  now = new Date()
+  now = new Date(),
+  adventureYear?: number
 ) {
   if (!adventureNumber) return null;
-  const historicalStart = getAdventureStartFromHistory(program, adventureNumber, settings);
+  const historicalStart = getAdventureStartFromHistory(program, adventureNumber, settings, adventureYear);
   if (historicalStart) return historicalStart;
   const currentNumber = getCurrentAdventureNumber(program, settings, now);
+  const currentYear = getCurrentAdventureYear(program, settings, now);
   const programSetting = getProgramAdventureSetting(program, settings);
-  if (adventureNumber > currentNumber) {
+  if (adventureYear && adventureYear > currentYear || adventureYear === currentYear && adventureNumber > currentNumber || !adventureYear && adventureNumber > currentNumber) {
     const master = settings.find((entry) => entry.programKey === "Discovery Club: Curious Explorer");
     return datePart(programSetting?.nextAdventureStart) || datePart(master?.nextAdventureStart);
   }
   return getCurrentAdventureStartDate(program, settings, now);
 }
 
+export function getRegistrationAdventureYear(
+  registration: { adventureYear?: number; adventureStartDate?: string | Date; period?: string; submittedAt?: string | Date },
+  program: string,
+  settings: AdventureProgramSetting[]
+) {
+  const explicit = Number(registration.adventureYear);
+  if (Number.isInteger(explicit) && explicit >= 2000) return explicit;
+  const periodMatch = registration.period?.match(/adventure[-_ ]?(\d{4})[-_ ]\d+/i);
+  if (periodMatch) return Number(periodMatch[1]);
+  const startYear = Number(datePart(registration.adventureStartDate)?.slice(0, 4));
+  if (startYear >= 2000) return startYear;
+  const submittedYear = Number(datePart(registration.submittedAt)?.slice(0, 4));
+  if (submittedYear >= 2000) return submittedYear;
+  return getCurrentAdventureYear(program, settings);
+}
+
 export function getRegistrationAdventureNumber(
-  registration: { adventureNumber?: number; period?: string; submittedAt?: string | Date },
+  registration: { adventureNumber?: number; adventureYear?: number; adventureStartDate?: string | Date; period?: string; submittedAt?: string | Date },
   program: string,
   settings: AdventureProgramSetting[],
   now = new Date()
@@ -296,7 +374,7 @@ export function getRegistrationAdventureNumber(
   if (Number.isInteger(savedNumber) && savedNumber > 0) return savedNumber;
 
   const currentStart = getCurrentAdventureStartDate(program, settings, now);
-  const periodMatch = registration.period?.match(/adventure\s*[-_]?\s*(\d+)/i);
+  const periodMatch = registration.period?.match(/adventure\s*[-_]?\s*(?:\d{4}\s*[-_]?\s*)?(\d+)/i);
   if (periodMatch) {
     const periodNumber = Number(periodMatch[1]);
     if (periodNumber === 2 && isLegacyAdventure2Window && currentNumber === 2 && submittedDate && submittedDate < registrationOpenDate) {

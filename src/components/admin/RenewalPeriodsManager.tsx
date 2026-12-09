@@ -10,6 +10,7 @@ type RenewalPeriod = {
   slug: string;
   targetProgram?: string;
   targetAdventure?: number;
+  targetAdventureYear?: number;
   createdAt?: string;
   isActive?: boolean;
 };
@@ -109,19 +110,28 @@ export function RenewalPeriodsManager() {
         <p className="mt-4 text-[12px] text-slate-500">Loading renewal periods…</p>
       ) : periods.length ? (
         <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {periods.map((period) => (
-            <div key={period._id} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <div className="min-w-0">
-                <p className="truncate text-[12.5px] font-bold text-[#002f76]">{period.name}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {period.targetProgram || (period.targetAdventure ? `Adventure ${period.targetAdventure}` : "Target adventure not set")}
-                </p>
+          {periods.map((period) => {
+            const legacySourceAdventure = Number((period.slug.match(/^adventure-(\d+)-renewal$/i) || [])[1]);
+            const targetLabel = period.targetProgram || (period.targetAdventure ? `Adventure ${period.targetAdventure}` : "Target adventure not set");
+            const yearLabel = period.targetAdventureYear ? ` · ${period.targetAdventureYear}` : "";
+            const displayName = legacySourceAdventure && period.targetAdventure === legacySourceAdventure + 1
+              ? `Adventure ${legacySourceAdventure} → Adventure ${period.targetAdventure} Renewal`
+              : period.name;
+
+            return (
+              <div key={period._id} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-[12.5px] font-bold text-[#002f76]">{displayName}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Target: {targetLabel}{yearLabel}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${period.isActive ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-[#0033A0]"}`}>
+                  {period.isActive ? "Current · " : ""}{period.targetAdventure ? `Adventure ${period.targetAdventure}${yearLabel}` : "Target not set"}
+                </span>
               </div>
-              <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${period.isActive ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-[#0033A0]"}`}>
-                {period.isActive ? "Current · " : ""}Adventure {period.targetAdventure || "—"}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <p className="mt-4 rounded-2xl border border-dashed border-slate-300 px-4 py-5 text-center text-[12px] text-slate-500">

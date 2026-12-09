@@ -1,7 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { PROGRAM_SLOTS } from "@/data/landing";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getUpcomingAdventureNumber, getUpcomingAdventureYear, getCurrentAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { activeRegistrationSlotQuery, countUniqueActiveRegistrationSlots } from "@/lib/registration-slots";
 import {
   MIN_STUDENTS_PER_SESSION,
@@ -71,6 +71,11 @@ export async function GET(request: Request) {
       (legacyAdventureMatch ? Number(legacyAdventureMatch[1]) + 1 : 2);
     const renewalSettingsDoc = await db.collection("settings").findOne({ _key: "renewal_settings_v2" });
     const adventureSettings = renewalSettingsDoc?.programs || [];
+    const nextCycleNumber = getUpcomingAdventureNumber("Discovery Club: Curious Explorer", adventureSettings);
+    const nextCycleYear = getUpcomingAdventureYear("Discovery Club: Curious Explorer", adventureSettings);
+    const targetAdventureYear = Number(selectedPeriod?.targetAdventureYear || selectedPeriod?.adventureYear) ||
+      Number((period.match(/(?:adventure|renewal)[-_ ]?(\d{4})/i) || [])[1]) ||
+      (targetAdventure === nextCycleNumber ? nextCycleYear : getCurrentAdventureYear("Discovery Club: Curious Explorer", adventureSettings));
 
     // 1. Families (excluding test accounts)
     const [allFamilies, pioneerDocs] = await Promise.all([
@@ -105,13 +110,18 @@ export async function GET(request: Request) {
     const pricingCtx = await loadPricingContext(db);
 
     // 2. Registrations that count as renewals
-    const adventurePeriodPattern = new RegExp(`^adventure[-_ ]?${targetAdventure}$`, "i");
+    const adventurePeriodPattern = new RegExp(`^adventure[-_ ]?(?:${targetAdventureYear}[-_ ]?)?${targetAdventure}$`, "i");
+    const legacyTargetYear = {
+      adventureYear: { $exists: false },
+      adventureStartDate: { $gte: `${targetAdventureYear}-01-01`, $lt: `${targetAdventureYear + 1}-01-01` },
+    };
     const regQuery: Record<string, any> = {
       $or: [
         { renewalPeriod: period },
-        { adventureNumber: targetAdventure },
-        { period: targetAdventure },
-        { period: adventurePeriodPattern },
+        { adventureNumber: targetAdventure, adventureYear: targetAdventureYear },
+        { adventureNumber: targetAdventure, ...legacyTargetYear },
+        { period: targetAdventure, ...legacyTargetYear },
+        { period: adventurePeriodPattern, $or: [{ adventureYear: targetAdventureYear }, legacyTargetYear] },
       ],
     };
     if (program && program !== "all") regQuery.program = program;

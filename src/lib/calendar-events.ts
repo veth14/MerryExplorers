@@ -177,6 +177,7 @@ export const EVENT_TYPE_META: Record<
 export interface ProgramEntry {
   programKey: string;
   currentAdventure: number;
+  currentAdventureYear?: number;
   adventureStartDate?: string | null;
   nextAdventureStart?: string | null;
   renewalOpen: boolean;
@@ -203,15 +204,18 @@ export function deriveProgramEvents(programs: ProgramEntry[]): CalendarEvent[] {
   ]);
 
   // 1. Next Adventure Starts — Group by adventure number and select the earliest start date (Monday)
-  const nextAdvMap = new Map<number, { earliestDate: string; programNames: string[] }>();
+  const nextAdvMap = new Map<string, { adventureNumber: number; adventureYear: number; earliestDate: string; programNames: string[] }>();
   for (const p of programs) {
     if (!ADVENTURE_PROGRAMS.has(p.programKey) || !p.nextAdventureStart) continue;
-    const nextAdvNum = (p.currentAdventure ?? 1) + 1;
+    const currentYear = p.currentAdventureYear || Number(p.adventureStartDate?.slice(0, 4)) || 2026;
     const dateStr = p.nextAdventureStart.slice(0, 10);
-    const existing = nextAdvMap.get(nextAdvNum);
+    const nextYear = Number(dateStr.slice(0, 4)) || currentYear;
+    const nextAdvNum = nextYear > currentYear ? 1 : (p.currentAdventure ?? 1) + 1;
+    const key = `${nextYear}-${nextAdvNum}`;
+    const existing = nextAdvMap.get(key);
     const shortName = programShortName(p.programKey);
     if (!existing) {
-      nextAdvMap.set(nextAdvNum, { earliestDate: dateStr, programNames: [shortName] });
+      nextAdvMap.set(key, { adventureNumber: nextAdvNum, adventureYear: nextYear, earliestDate: dateStr, programNames: [shortName] });
     } else {
       if (dateStr < existing.earliestDate) {
         existing.earliestDate = dateStr;
@@ -223,16 +227,18 @@ export function deriveProgramEvents(programs: ProgramEntry[]): CalendarEvent[] {
   }
 
   // 2. Current Adventure Starts (if in future or current month)
-  const curAdvMap = new Map<number, { earliestDate: string; programNames: string[] }>();
+  const curAdvMap = new Map<string, { adventureNumber: number; adventureYear: number; earliestDate: string; programNames: string[] }>();
   for (const p of programs) {
     if (!ADVENTURE_PROGRAMS.has(p.programKey) || !p.adventureStartDate) continue;
     const curAdvNum = p.currentAdventure;
     if (!curAdvNum) continue;
     const dateStr = p.adventureStartDate.slice(0, 10);
-    const existing = curAdvMap.get(curAdvNum);
+    const currentYear = p.currentAdventureYear || Number(dateStr.slice(0, 4)) || 2026;
+    const key = `${currentYear}-${curAdvNum}`;
+    const existing = curAdvMap.get(key);
     const shortName = programShortName(p.programKey);
     if (!existing) {
-      curAdvMap.set(curAdvNum, { earliestDate: dateStr, programNames: [shortName] });
+      curAdvMap.set(key, { adventureNumber: curAdvNum, adventureYear: currentYear, earliestDate: dateStr, programNames: [shortName] });
     } else {
       if (dateStr < existing.earliestDate) {
         existing.earliestDate = dateStr;
@@ -244,12 +250,13 @@ export function deriveProgramEvents(programs: ProgramEntry[]): CalendarEvent[] {
   }
 
   // Emit consolidated adventure starts (one per adventure round)
-  for (const [advNum, data] of curAdvMap.entries()) {
+  for (const [key, data] of curAdvMap.entries()) {
     events.push({
-      _id: `prog:adventure_start:adv${advNum}:${data.earliestDate}`,
-      title: `Adventure ${advNum} Begins`,
+      _id: `prog:adventure_start:adv${key}:${data.earliestDate}`,
+      title: `Adventure ${data.adventureNumber} · ${data.adventureYear} Begins`,
       type: "adventure_start",
       startDate: data.earliestDate,
+      adventureNumber: data.adventureNumber,
       visibility: "public",
       source: "programs",
       notes: `Programs starting this week: ${data.programNames.join(", ")}`,
@@ -257,14 +264,15 @@ export function deriveProgramEvents(programs: ProgramEntry[]): CalendarEvent[] {
     });
   }
 
-  for (const [advNum, data] of nextAdvMap.entries()) {
+  for (const [key, data] of nextAdvMap.entries()) {
     // Avoid re-emitting if already in curAdvMap with same adventure number
-    if (curAdvMap.has(advNum)) continue;
+    if (curAdvMap.has(key)) continue;
     events.push({
-      _id: `prog:next_adventure_start:adv${advNum}:${data.earliestDate}`,
-      title: `Adventure ${advNum} Begins`,
+      _id: `prog:next_adventure_start:adv${key}:${data.earliestDate}`,
+      title: `Adventure ${data.adventureNumber} · ${data.adventureYear} Begins`,
       type: "adventure_start",
       startDate: data.earliestDate,
+      adventureNumber: data.adventureNumber,
       visibility: "public",
       source: "programs",
       notes: `Programs starting this week: ${data.programNames.join(", ")}`,

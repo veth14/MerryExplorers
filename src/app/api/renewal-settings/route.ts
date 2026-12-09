@@ -31,9 +31,10 @@ const CURIOUS_EXPLORER_KEY: ProgramKey = "Discovery Club: Curious Explorer";
 export type ProgramRenewalEntry = {
   programKey: ProgramKey;
   currentAdventure: number;            // which adventure number the program is currently in (e.g. 2)
+  currentAdventureYear: number;       // calendar year for this adventure sequence
   adventureStartDate?: string | null;  // when current adventure started/starts (ISO date or YYYY-MM-DD)
   nextAdventureStart: string | null;  // ISO date string for next adventure (e.g. Adventure 3)
-  cycleHistory?: { adventureNumber: number; startDate: string }[];
+  cycleHistory?: { adventureNumber: number; adventureYear?: number; startDate: string }[];
   registrationOpen: boolean;          // whether public registration is open (true = open, false = closed)
   registrationAutoCloseDays?: number | null; // e.g. 7 (days after adventureStartDate to auto-close)
   customClosedMessage?: string;       // optional override for closed notice
@@ -70,7 +71,8 @@ function cycleHistoryWithCurrent(program: ProgramRenewalEntry): ProgramRenewalEn
   return upsertAdventureCycleHistory(
     program.cycleHistory,
     program.currentAdventure,
-    program.adventureStartDate
+    program.adventureStartDate,
+    program.currentAdventureYear
   );
 }
 
@@ -105,18 +107,22 @@ function applyAutoRollover(programs: ProgramRenewalEntry[]): {
     // 1) Adventure programs roll over together when Curious Explorer reaches next start date
     if (isAdv && isCuriousAdvReached && curiousProg) {
       changed = true;
-      const nextAdvNum = (curiousProg.currentAdventure ?? 1) + 1;
+      const currentYear = curiousProg.currentAdventureYear || Number(curiousProg.adventureStartDate?.slice(0, 4)) || 2026;
+      const nextYear = Number(curiousNext!.slice(0, 4)) || currentYear;
+      const nextAdvNum = nextYear > currentYear ? 1 : (curiousProg.currentAdventure ?? 1) + 1;
       const shiftedStart = p.nextAdventureStart || curiousNext;
       const previousHistory = upsertAdventureCycleHistory(
         p.cycleHistory,
         p.currentAdventure,
-        p.adventureStartDate
+        p.adventureStartDate,
+        p.currentAdventureYear
       );
       return {
         ...p,
         currentAdventure: nextAdvNum,
+        currentAdventureYear: nextYear,
         adventureStartDate: shiftedStart, // moved to left side
-        cycleHistory: upsertAdventureCycleHistory(previousHistory, nextAdvNum, shiftedStart),
+        cycleHistory: upsertAdventureCycleHistory(previousHistory, nextAdvNum, shiftedStart, nextYear),
         nextAdventureStart: null,          // right side is empty and ready to be set again
         registrationOpen: true,            // new adventure starts open for registration
         renewalOpenDate: null,
@@ -154,6 +160,7 @@ function defaultPrograms(): ProgramRenewalEntry[] {
   return RENEWAL_PROGRAMS.map((programKey) => ({
     programKey,
     currentAdventure: 2,
+    currentAdventureYear: 2026,
     adventureStartDate: null,
     nextAdventureStart: null,
     cycleHistory: [],
@@ -184,6 +191,7 @@ export async function GET() {
             ...existing,
             programKey: key,
             currentAdventure: existing.currentAdventure ?? 2,
+            currentAdventureYear: existing.currentAdventureYear || Number(existing.adventureStartDate?.slice(0, 4)) || 2026,
             adventureStartDate: existing.adventureStartDate ?? null,
             cycleHistory: cycleHistoryWithCurrent(existing),
             registrationOpen: existing.registrationOpen !== false,
@@ -201,6 +209,7 @@ export async function GET() {
         : {
             programKey: key,
             currentAdventure: 2,
+            currentAdventureYear: 2026,
             adventureStartDate: null,
             nextAdventureStart: null,
             cycleHistory: [],
@@ -242,7 +251,11 @@ export async function GET() {
       const existing = programs.find((entry) => entry.programKey === program.programKey);
       return JSON.stringify(existing?.cycleHistory || []) !== JSON.stringify(program.cycleHistory || []);
     });
-    if (changed || historyChanged) {
+    const adventureYearChanged = finalPrograms.some((program) => {
+      const existing = programs.find((entry) => entry.programKey === program.programKey);
+      return ADVENTURE_PROGRAMS.includes(program.programKey) && Number(existing?.currentAdventureYear) !== Number(program.currentAdventureYear);
+    });
+    if (changed || historyChanged || adventureYearChanged) {
       await db.collection("settings").updateOne(
         { _key: SETTINGS_KEY },
         { $set: { _key: SETTINGS_KEY, programs: finalPrograms, updatedAt: new Date().toISOString() } },
@@ -289,11 +302,13 @@ export async function PUT(req: NextRequest) {
       return {
         programKey: key,
         currentAdventure: p?.currentAdventure ?? 2,
+        currentAdventureYear: Number(p?.currentAdventureYear) || Number(p?.adventureStartDate?.slice(0, 4)) || 2026,
         adventureStartDate: p?.adventureStartDate ?? null,
         cycleHistory: upsertAdventureCycleHistory(
           p?.cycleHistory ?? old?.cycleHistory,
           p?.currentAdventure ?? 2,
-          p?.adventureStartDate ?? null
+          p?.adventureStartDate ?? null,
+          Number(p?.currentAdventureYear) || 2026
         ),
         nextAdventureStart,
         registrationOpen,

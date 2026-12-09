@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireInternalAuth } from "@/lib/auth-guard";
 import { ObjectId } from "mongodb";
-import { getProgramAdventureSetting, getRegistrationAdventureNumber, getAdventureStartDateForNumber } from "@/lib/adventure-cycle";
+import { getProgramAdventureSetting, getRegistrationAdventureNumber, getRegistrationAdventureYear, getAdventureStartDateForNumber } from "@/lib/adventure-cycle";
 import { FALLBACK_PIONEER_RATES, getRegistrationTotal, isRegistrationVerified, getBalanceDueDate, getStudentSessionInfo, fmtIsoDate } from "@/lib/payment-terms";
 import { getHolidaySkipSet } from "@/lib/get-holiday-skip-set";
 import { PROGRAM_SLOTS } from "@/data/landing";
@@ -151,16 +151,25 @@ export async function POST(
       adventureSetting
         ? getRegistrationAdventureNumber({
             adventureNumber: registration.adventureNumber,
+            adventureYear: registration.adventureYear,
             period: registration.period,
             submittedAt: registration.submittedAt,
+            adventureStartDate: registration.adventureStartDate,
           }, registration.program, adventureSettings)
         : null
     ) || Number(registration.adventureNumber) || 2;
     const adventureStartDate = registration.adventureStartDate || (
       adventureSetting
-        ? getAdventureStartDateForNumber(registration.program, adventureNumber, adventureSettings)
+        ? getAdventureStartDateForNumber(registration.program, adventureNumber, adventureSettings, new Date(), Number(registration.adventureYear) || undefined)
         : null
     );
+    const adventureYear = registration.adventureYear || (adventureStartDate ? Number(String(adventureStartDate).slice(0, 4)) :
+      adventureSetting ? getRegistrationAdventureYear({
+        adventureYear: registration.adventureYear,
+        adventureStartDate: registration.adventureStartDate,
+        period: registration.period,
+        submittedAt: registration.submittedAt,
+      }, registration.program, adventureSettings) : null);
 
     const { childInfo, parentInfo, emergencyContact, program, classTime, uniformOrdered, lanyardOrdered } = registration;
     if (!resendConfirmation && !previewConfirmation) {
@@ -173,7 +182,11 @@ export async function POST(
             approvedAt: new Date(),
             approvedBy: actorName || actorUid || "Admin",
             confirmationEmailSent: false,
-            ...(adventureNumber !== null ? { adventureNumber, period: `adventure-${adventureNumber}` } : {}),
+            ...(adventureNumber !== null ? {
+              adventureNumber,
+              ...(adventureYear ? { adventureYear } : {}),
+              period: adventureYear ? `adventure-${adventureYear}-${adventureNumber}` : `adventure-${adventureNumber}`,
+            } : {}),
             ...(adventureStartDate ? { adventureStartDate } : {}),
             ...(isPioneerRegistration ? {
               isPioneer: true,
@@ -195,6 +208,7 @@ export async function POST(
         isPioneer: isPioneerRegistration,
         classTime,
         adventureNumber,
+        adventureYear,
         adventureStartDate,
         programName: PROGRAM_NAMES[program] || program,
         schedule: PROGRAM_SCHEDULES[program] || "",
@@ -282,7 +296,8 @@ export async function POST(
         }
       }
 
-      const emailSubject = `🎉 ${childFirstName} is Officially Registered at Merry Explorers!${adventureNumber !== null ? ` (Adventure ${adventureNumber})` : ""}`;
+      const adventureLabel = `Adventure ${adventureNumber}${adventureYear ? ` · ${adventureYear}` : ""}`;
+      const emailSubject = `🎉 ${childFirstName} is Officially Registered at Merry Explorers!${adventureNumber !== null ? ` (${adventureLabel})` : ""}`;
       const emailHtml = `
           <!DOCTYPE html>
           <html>
@@ -322,7 +337,7 @@ export async function POST(
                         <p style="color: #0033A0; font-size: 16px; font-weight: 700; margin: 0 0 26px 0; text-align: center;">${childFirstName} is officially an Explorer!</p>
 
                         <p style="color: #475569; font-size: 16px; line-height: 1.7; margin: 0 0 26px 0;">
-                          Hi <strong>${parentDisplayName}</strong>! We're thrilled to confirm that your payment has been verified and <strong>${childFirstName}</strong> is now officially registered at Merry Explorers${adventureNumber !== null ? ` for <strong>Adventure ${adventureNumber}</strong>` : ""}. 🎉
+                          Hi <strong>${parentDisplayName}</strong>! We're thrilled to confirm that your payment has been verified and <strong>${childFirstName}</strong> is now officially registered at Merry Explorers${adventureNumber !== null ? ` for <strong>${adventureLabel}</strong>` : ""}. 🎉
                         </p>
 
                         <!-- Registration details card -->
@@ -330,7 +345,7 @@ export async function POST(
                           <p style="margin: 0 0 14px 0; color: #64748b; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;">📋 Registration Details</p>
                           <table width="100%" cellpadding="0" cellspacing="0">
                             <tr><td style="padding: 6px 0; color: #94a3b8; font-size: 13px; font-weight: 600; width: 40%;">Explorer</td><td style="padding: 6px 0; color: #0033A0; font-size: 14px; font-weight: 700;">${childFirstName} ${childLastName}</td></tr>
-                            ${adventureNumber !== null ? `<tr><td style="padding: 6px 0; color: #94a3b8; font-size: 13px; font-weight: 600;">Adventure</td><td style="padding: 6px 0; color: #0033A0; font-size: 14px; font-weight: 700;">Adventure ${adventureNumber}</td></tr>` : ""}
+                            ${adventureNumber !== null ? `<tr><td style="padding: 6px 0; color: #94a3b8; font-size: 13px; font-weight: 600;">Adventure</td><td style="padding: 6px 0; color: #0033A0; font-size: 14px; font-weight: 700;">${adventureLabel}</td></tr>` : ""}
                             <tr><td style="padding: 6px 0; color: #94a3b8; font-size: 13px; font-weight: 600;">Program</td><td style="padding: 6px 0; color: #0033A0; font-size: 14px; font-weight: 700;">${programName}</td></tr>
                             <tr><td style="padding: 6px 0; color: #94a3b8; font-size: 13px; font-weight: 600;">Class</td><td style="padding: 6px 0; color: #0033A0; font-size: 14px; font-weight: 700;">${classTimeDisplay}</td></tr>
                             <tr><td style="padding: 6px 0; color: #94a3b8; font-size: 13px; font-weight: 600;">Schedule</td><td style="padding: 6px 0; color: #0033A0; font-size: 14px; font-weight: 700;">${schedule}</td></tr>
@@ -430,7 +445,7 @@ export async function POST(
             action: "RESEND_CONFIRMATION_EMAIL",
             category: "registration",
             targetId: id,
-            details: `Resent registration confirmation email for ${childFirstName} ${childLastName} (Adventure ${adventureNumber}) to ${recipientEmail}`,
+            details: `Resent registration confirmation email for ${childFirstName} ${childLastName} (${adventureLabel}) to ${recipientEmail}`,
             createdAt: new Date(),
           });
         }

@@ -1,6 +1,7 @@
 export type ProgramAdventureItem = {
   programKey: string;
   currentAdventure?: number | null;
+  currentAdventureYear?: number | null;
   adventureStartDate?: string | null;
   nextAdventureStart?: string | null;
   [key: string]: any;
@@ -60,7 +61,10 @@ export function computeAdventureBadge(
   );
 
   const currentAdv = master?.currentAdventure ?? 1;
+  const currentYear = Number(master?.currentAdventureYear) || Number(master?.adventureStartDate?.slice(0, 4)) || 2026;
   const nextStart = master?.nextAdventureStart;
+  const nextYear = nextStart ? Number(nextStart.slice(0, 4)) || currentYear : currentYear;
+  const nextAdvNum = nextYear > currentYear ? 1 : currentAdv + 1;
   const currentStart = master?.adventureStartDate;
 
   // Manila timezone comparison (YYYY-MM-DD)
@@ -76,10 +80,9 @@ export function computeAdventureBadge(
     const nextDateStr = nextStart.slice(0, 10);
     if (todayStr < nextDateStr) {
       // Future date -> inform parents the next adventure is starting soon!
-      const nextAdvNum = currentAdv + 1;
       const formattedDate = formatBadgeDate(nextStart);
       return {
-        label: `Adventure ${nextAdvNum} · Starting ${formattedDate} 🚀`,
+        label: `Adventure ${nextAdvNum} · ${nextYear} · Starting ${formattedDate} 🚀`,
         pulse: "#FFC107",
         adventureNumber: nextAdvNum,
         isUpcoming: true,
@@ -88,9 +91,8 @@ export function computeAdventureBadge(
       };
     } else {
       // Date has arrived or passed! It is now ongoing.
-      const nextAdvNum = currentAdv + 1;
       return {
-        label: `Adventure ${nextAdvNum} · Now Ongoing 🎉`,
+        label: `Adventure ${nextAdvNum} · ${nextYear} · Now Ongoing 🎉`,
         pulse: "#22c55e",
         adventureNumber: nextAdvNum,
         isUpcoming: false,
@@ -106,7 +108,7 @@ export function computeAdventureBadge(
     if (todayStr < startDateStr) {
       const formattedDate = formatBadgeDate(currentStart);
       return {
-        label: `Adventure ${currentAdv} · Starting ${formattedDate} 🚀`,
+        label: `Adventure ${currentAdv} · ${currentYear} · Starting ${formattedDate} 🚀`,
         pulse: "#FFC107",
         adventureNumber: currentAdv,
         isUpcoming: true,
@@ -118,7 +120,7 @@ export function computeAdventureBadge(
 
   // 3. Fallback: current adventure is ongoing
   return {
-    label: `Adventure ${currentAdv} · Now Ongoing 🎉`,
+    label: `Adventure ${currentAdv} · ${currentYear} · Now Ongoing 🎉`,
     pulse: "#22c55e",
     adventureNumber: currentAdv,
     isUpcoming: false,

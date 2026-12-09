@@ -87,6 +87,7 @@ export async function GET(request: Request) {
         program: record.program,
         classTime: record.classTime,
         adventureNumber: record.adventureNumber,
+        adventureYear: record.adventureYear,
         period: record.period,
         adventureStartDate: record.adventureStartDate,
         parentInfo: { email, name: account.fullName || "" },

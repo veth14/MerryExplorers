@@ -224,9 +224,9 @@ function MonthGrid({
                       key={`${e._id}-${i}`}
                       className="truncate text-[9.5px] sm:text-[10px] font-bold px-1.5 py-1 rounded-md"
                       style={{ backgroundColor: meta.bg, color: meta.color }}
-                      title={`${e.title}${e.adventureNumber ? ` · Adventure ${e.adventureNumber}` : ""}${progSuffix}`}
+                      title={`${e.title}${e.adventureNumber ? ` · Adventure ${e.adventureNumber} · ${String(e.startDate).slice(0, 4)}` : ""}${progSuffix}`}
                     >
-                      {displayEmoji} {e.title}{e.adventureNumber ? ` · Adv ${e.adventureNumber}` : ""}
+                      {displayEmoji} {e.title}{e.adventureNumber ? ` · Adv ${e.adventureNumber} · ${String(e.startDate).slice(0, 4)}` : ""}
                     </div>
                   );
                 })}
@@ -249,7 +249,7 @@ function MonthGrid({
                         color: cfg?.color ?? "#0033a0",
                         borderColor: cfg?.border ?? "#c7d8f0",
                       }}
-                      title={`${s.programShortName} · Adventure ${s.adventureNumber} · Session ${s.sessionNumber} of ${s.totalSessions}`}
+                      title={`${s.programShortName} · Adventure ${s.adventureNumber} · ${s.dateStr.slice(0, 4)} · Session ${s.sessionNumber} of ${s.totalSessions}`}
                     >
                       <div className="flex items-center gap-1 min-w-0 truncate">
                         <span className="text-[10px] shrink-0 leading-none">{cfg?.emoji || "🎒"}</span>
@@ -269,7 +269,7 @@ function MonthGrid({
                       >
                         {s.adventureNumber ? (
                           <span className="text-[7.5px] font-black text-indigo-700 tracking-tight mr-0.5">
-                            Adv {s.adventureNumber} ·
+                            Adv {s.adventureNumber} · {s.dateStr.slice(0, 4)} ·
                           </span>
                         ) : null}
                         <span className="text-[7.5px] font-extrabold uppercase opacity-60">S</span>
@@ -1383,7 +1383,7 @@ function DayDrawer({
                           </span>
                         </div>
                         <p className="text-[11px] font-bold text-slate-500 mt-0.5">
-                          Adventure {s.adventureNumber} · {cfg?.scheduleLabel || s.programKey}
+                          Adventure {s.adventureNumber} · {s.dateStr.slice(0, 4)} · {cfg?.scheduleLabel || s.programKey}
                         </p>
                       </div>
 
@@ -1396,7 +1396,7 @@ function DayDrawer({
                         }}
                       >
                         <span className="text-[9px] font-black uppercase tracking-wider text-indigo-700">
-                          {s.adventureNumber ? `ADV ${s.adventureNumber} · SESSION` : "SESSION"}
+                          {s.adventureNumber ? `ADV ${s.adventureNumber} · ${s.dateStr.slice(0, 4)} · SESSION` : "SESSION"}
                         </span>
                         <div className="flex items-baseline gap-0.5">
                           <span
@@ -1716,7 +1716,7 @@ function DayDrawer({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start gap-2 flex-wrap">
                         <p className="text-[14px] font-black text-[#002f76] leading-snug break-words">{e.title}</p>
-                        {e.adventureNumber && <span className="inline-flex items-center rounded-full border border-[#d8e2ff] bg-[#f2f5ff] px-2 py-0.5 text-[9px] font-black text-[#4f46e5]">🗺️ Adventure {e.adventureNumber}</span>}
+                        {e.adventureNumber && <span className="inline-flex items-center rounded-full border border-[#d8e2ff] bg-[#f2f5ff] px-2 py-0.5 text-[9px] font-black text-[#4f46e5]">🗺️ Adventure {e.adventureNumber} · {String(e.startDate).slice(0, 4)}</span>}
                       </div>
                       {e.endDate && e.endDate !== e.startDate && (
                         <p className="text-[10.5px] font-medium text-[#9aa3b2] mt-0.5">
@@ -2271,7 +2271,7 @@ export default function AdminAdventureCalendarPage() {
                           {formatDate(e.startDate).slice(0, 6)}
                         </span>
                         <TypeChip type={e.type} />
-                        <span className="text-[11.5px] font-bold text-[#002f76] truncate">{e.title}{e.adventureNumber ? ` · Adventure ${e.adventureNumber}` : ""}</span>
+                        <span className="text-[11.5px] font-bold text-[#002f76] truncate">{e.title}{e.adventureNumber ? ` · Adventure ${e.adventureNumber} · ${String(e.startDate).slice(0, 4)}` : ""}</span>
                       </div>
                     ))}
                     {evts.length > 5 && (
@@ -2376,7 +2376,7 @@ export default function AdminAdventureCalendarPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="text-[13px] font-black text-[#002f76]">{e.title}</p>
-                      {e.adventureNumber && <span className="rounded-full border border-[#d8e2ff] bg-[#f2f5ff] px-2 py-0.5 text-[9px] font-black text-[#4f46e5]">🗺️ Adventure {e.adventureNumber}</span>}
+                      {e.adventureNumber && <span className="rounded-full border border-[#d8e2ff] bg-[#f2f5ff] px-2 py-0.5 text-[9px] font-black text-[#4f46e5]">🗺️ Adventure {e.adventureNumber} · {String(e.startDate).slice(0, 4)}</span>}
                       <TypeChip type={e.type} />
                       {e.source !== "manual" && <SourceLock source={e.source} />}
                     </div>

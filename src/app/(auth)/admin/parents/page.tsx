@@ -936,6 +936,7 @@ const PROGRAM_META: Record<string, { emoji: string; color: string; bg: string; b
 type ProgramEntry = {
   programKey: string;
   currentAdventure: number;
+  currentAdventureYear: number;
   nextAdventureStart: string | null;
   renewalOpen: boolean;
   renewalOpenDate: string | null;
@@ -959,6 +960,7 @@ function defaultPrograms(): ProgramEntry[] {
   return RENEWAL_PROGRAMS.map((p) => ({
     programKey: p,
     currentAdventure: 1,
+    currentAdventureYear: 2026,
     nextAdventureStart: null,
     renewalOpen: false,
     renewalOpenDate: null,
@@ -982,7 +984,7 @@ function RenewalSettingsPanel() {
           // Merge: ensure all programs are present
           const merged = RENEWAL_PROGRAMS.map((key) => {
             const existing = d.programs.find((p: ProgramEntry) => p.programKey === key);
-            return existing ?? { programKey: key, currentAdventure: 1, nextAdventureStart: null, renewalOpen: false, renewalOpenDate: null, virtualLink: "", virtualLinkOpen: false };
+            return existing ?? { programKey: key, currentAdventure: 1, currentAdventureYear: 2026, nextAdventureStart: null, renewalOpen: false, renewalOpenDate: null, virtualLink: "", virtualLinkOpen: false };
           });
           setCfg({ programs: merged, updatedAt: d.updatedAt ?? null });
         }
@@ -1121,7 +1123,7 @@ function RenewalSettingsPanel() {
                   </div>
 
                   {/* Adventure # + Date + deadline row */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                     {/* Current adventure number */}
                     <div className="flex flex-col gap-1">
                       <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#5a6e8c]">
@@ -1135,6 +1137,7 @@ function RenewalSettingsPanel() {
                         >−</button>
                         <div className="flex-1 text-center">
                           <div className="font-extrabold text-[22px]" style={{ color: meta.color }}>Adventure {prog.currentAdventure ?? 1}</div>
+                          <div className="text-[11px] font-bold text-slate-500">{prog.currentAdventureYear ?? 2026}</div>
                         </div>
                         <button
                           type="button"
@@ -1142,6 +1145,20 @@ function RenewalSettingsPanel() {
                           className="w-9 h-9 rounded-xl border border-[#e2e8f0] bg-[#f8faff] text-[#002f76] font-bold text-[18px] flex items-center justify-center hover:bg-[#e8f0ff] transition-colors"
                         >+</button>
                       </div>
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#5a6e8c]">
+                        📅 Current Adventure Year
+                      </label>
+                      <input
+                        type="number"
+                        min={2000}
+                        max={2100}
+                        step={1}
+                        className={INPUT_CLS}
+                        value={prog.currentAdventureYear ?? 2026}
+                        onChange={(e) => updateProgram(prog.programKey, { currentAdventureYear: Number(e.target.value) || 2026 })}
+                      />
                     </div>
                     <div className="flex flex-col gap-1">
                       <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#5a6e8c]">

@@ -28,6 +28,7 @@ type RegData = {
   downpaymentDeferred?: boolean;
   downpaymentStartDate?: string | null;
   adventureNumber?: number | null;
+  adventureYear?: number | null;
   childName?: string | null;
   balanceInfo?: {
     total: number | null;
@@ -464,8 +465,8 @@ export default function PaymentPage() {
                 </h1>
                 <p className="vp-sub text-[15px] max-w-xl mx-auto text-balance">
                   {isBalanceMode
-                    ? <>Your balance payment receipt for <strong className="whitespace-nowrap">{prog?.name || (regData?.adventureNumber ? `Adventure ${regData.adventureNumber}` : "Adventure 3")}</strong> has been received.</>
-                    : <>Thank you! Your receipt has been received to confirm registration for <strong className="whitespace-nowrap">{prog?.name ? `${prog.name} (Adventure ${regData?.adventureNumber || 3})` : `2026 Adventure ${regData?.adventureNumber || 3}`}</strong>.</>}
+                    ? <>Your balance payment receipt for <strong className="whitespace-nowrap">{prog?.name || `Adventure ${regData?.adventureNumber || 3}${regData?.adventureYear ? ` · ${regData.adventureYear}` : ""}`}</strong> has been received.</>
+                    : <>Thank you! Your receipt has been received to confirm registration for <strong className="whitespace-nowrap">{prog?.name ? `${prog.name} (Adventure ${regData?.adventureNumber || 3}${regData?.adventureYear ? ` · ${regData.adventureYear}` : ""})` : `Adventure ${regData?.adventureNumber || 3}${regData?.adventureYear ? ` · ${regData.adventureYear}` : ""}`}</strong>.</>}
                 </p>
               </>
             ) : regData?.isScholar || regData?.promoCode === "A1JesusLovesMe2026" || regData?.promoCode?.toUpperCase() === "A1JESUSLOVESME2026" || regData?.status === "scholar" ? (
@@ -489,7 +490,7 @@ export default function PaymentPage() {
                   Priority Slot Reserved!
                 </h1>
                 <p className="vp-sub text-[15px] max-w-lg mx-auto text-balance">
-                  {regData?.childName ? `${regData.childName}'s` : "Your child's"} slot is secured for Adventure {regData?.adventureNumber ?? 3}.
+                  {regData?.childName ? `${regData.childName}'s` : "Your child's"} slot is secured for Adventure {regData?.adventureNumber ?? 3}{regData?.adventureYear ? ` · ${regData.adventureYear}` : ""}.
                 </p>
               </>
             ) : regData?.status === "early-bird" ? (
@@ -514,8 +515,8 @@ export default function PaymentPage() {
                 </h1>
                 <p className="vp-sub text-[15px] max-w-md mx-auto text-balance">
                   {isBalanceMode
-                    ? <>Submit your receipt below for the remaining balance on <strong className="whitespace-nowrap">{prog?.name || (regData?.adventureNumber ? `Adventure ${regData.adventureNumber}` : "Adventure 3")}</strong>.</>
-                    : <>Submit your receipt below to confirm registration for <strong className="whitespace-nowrap">{prog?.name ? `${prog.name} (Adventure ${regData?.adventureNumber || 3})` : `2026 Adventure ${regData?.adventureNumber || 3}`}</strong>.</>}
+                    ? <>Submit your receipt below for the remaining balance on <strong className="whitespace-nowrap">{prog?.name || `Adventure ${regData?.adventureNumber || 3}${regData?.adventureYear ? ` · ${regData.adventureYear}` : ""}`}</strong>.</>
+                    : <>Submit your receipt below to confirm registration for <strong className="whitespace-nowrap">{prog?.name ? `${prog.name} (Adventure ${regData?.adventureNumber || 3}${regData?.adventureYear ? ` · ${regData.adventureYear}` : ""})` : `Adventure ${regData?.adventureNumber || 3}${regData?.adventureYear ? ` · ${regData.adventureYear}` : ""}`}</strong>.</>}
                 </p>
               </>
             )}

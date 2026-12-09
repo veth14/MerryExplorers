@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import { PROGRAM_SLOTS } from "@/data/landing";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { connectToDatabase } from "@/lib/mongodb";
 import { activeRegistrationSlotQuery, countUniqueActiveRegistrationSlots } from "@/lib/registration-slots";
 
@@ -50,9 +50,10 @@ export async function POST(
     const adventureSetting = getProgramAdventureSetting(registration.program, settings);
     const adventureNumber = adventureSetting ? getTargetRegistrationAdventureNumber(registration.program, settings, now) : null;
     const adventureStartDate = adventureSetting ? getRegistrationAdventureStartDate(registration.program, settings, now) : null;
+    const adventureYear = adventureStartDate ? Number(adventureStartDate.slice(0, 4)) : getTargetRegistrationAdventureYear(registration.program, settings, now);
     const cycleQuery = adventureNumber === null
       ? []
-      : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate);
+      : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
     if (cycleQuery.length && !(await registrations.findOne({ _id: registrationId, $or: cycleQuery }))) {
       return NextResponse.json({ error: "This registration is from a previous program cycle. Please contact Merry Explorers for help." }, { status: 409 });
     }

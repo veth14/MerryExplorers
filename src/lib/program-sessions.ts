@@ -643,6 +643,7 @@ export function cascadeScheduleAfterMove({
 export type ProgramRenewalEntryLike = {
   programKey: string;
   currentAdventure?: number | null;
+  currentAdventureYear?: number | null;
   adventureStartDate?: string | null;
   nextAdventureStart?: string | null;
   totalSessions?: number | null;
@@ -695,7 +696,9 @@ export function getAllProgramsSchedules({
     );
 
     if (p.nextAdventureStart) {
-      const nextAdv = currentAdv + 1;
+      const currentYear = Number(p.currentAdventureYear) || Number(p.adventureStartDate?.slice(0, 4)) || 2026;
+      const nextYear = Number(p.nextAdventureStart.slice(0, 4)) || currentYear;
+      const nextAdv = nextYear > currentYear ? 1 : currentAdv + 1;
       const nextSessions =
         typeof (p as any).nextTotalSessions === "number" && (p as any).nextTotalSessions > 0
           ? (p as any).nextTotalSessions

@@ -161,7 +161,7 @@ export default function WaiverGate({
                         <p>By registering my child with Merry Explorers Playgroup Learning Center, I confirm that I have read, understood, and agree to the following program terms and policies:</p>
 
                         <h3>1. ADVENTURE / CYCLE</h3>
-                        <p>For Merry Explorers, &quot;Adventure&quot; means &quot;Cycle.&quot; Adventure 1, Adventure 2, Adventure 3, and so on refer to the succeeding stages of the program. An Adventure is not tied to a calendar month. A child progresses to the next Adventure once the required sessions for their program have been completed, including applicable make-up sessions. Adventure dates may therefore differ between programs.</p>
+                        <p>For Merry Explorers, &quot;Adventure&quot; means a program cycle. Adventure numbers restart at 1 each calendar year, and the year shown with the number identifies that cycle. Children progress through the required sessions for their program, including applicable make-up sessions. Adventure dates may differ between programs.</p>
 
                         <h3>2. PROGRAMS</h3>
                         <p style={{ fontWeight: 700, marginBottom: 4 }}>Discovery Club — Discover Through Play</p>

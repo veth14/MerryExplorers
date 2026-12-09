@@ -320,10 +320,12 @@ const isTestAccount = (acc?: Account | null) => {
 // ── ADVENTURE TIMELINE (built from the renewal settings) ────────────────────────
 type Tab = "current" | "next" | "past";
 type AdvRange = { label: string; start: string; end: string };
-type PastAdv = AdvRange & { num: number };
+type PastAdv = AdvRange & { num: number; year?: number };
 type Timeline = {
   ADVENTURES: { current: AdvRange; next: AdvRange; past: PastAdv[] };
   advNumbers: { current: number; next: number };
+  currentYear: number;
+  nextYear: number;
   curNum: number;
   curStart: string;          // YYYY-MM-DD, start of the current Adventure
   curStartKnown: boolean;    // false when curStart is only an estimate
@@ -379,6 +381,8 @@ function buildTimeline(programs: any[], today: string): Timeline {
       past: [],
     },
     advNumbers: { current: 1, next: 2 },
+    currentYear: Number(today.slice(0, 4)),
+    nextYear: Number(today.slice(0, 4)),
     curNum: 1,
     curStart: today,
     curStartKnown: false,
@@ -401,17 +405,20 @@ function buildTimeline(programs: any[], today: string): Timeline {
   const issues: string[] = [];
   const n = Number(m.currentAdventure);
   let curNum = Number.isFinite(n) && n > 0 ? Math.floor(n) : 1;
+  let curYear = Number(m.currentAdventureYear) || Number(isoDay(m.adventureStartDate)?.slice(0, 4)) || 2026;
   const cycleHistory = Array.isArray(m.cycleHistory) ? m.cycleHistory
-    .map((entry: any) => ({ num: Number(entry.adventureNumber), start: isoDay(entry.startDate) }))
+    .map((entry: any) => ({ num: Number(entry.adventureNumber), year: Number(entry.adventureYear) || Number(isoDay(entry.startDate)?.slice(0, 4)), start: isoDay(entry.startDate) }))
     .filter((entry: any) => Number.isInteger(entry.num) && entry.num > 0 && !!entry.start) : [];
-  let curStart = isoDay(m.adventureStartDate) || cycleHistory.find((entry: any) => entry.num === curNum)?.start || null;
+  let curStart = isoDay(m.adventureStartDate) || cycleHistory.find((entry: any) => entry.num === curNum && entry.year === curYear)?.start || null;
   let nextStart = isoDay(m.nextAdventureStart);
   let curStartKnown = !!curStart;
 
   // The settings route rolls the cycle when the next start date arrives, but only when it is called.
   // If this page has been open past that date, do the same roll here so the switch still happens.
   if (nextStart && today >= nextStart) {
-    curNum += 1;
+    const nextCycleYear = Number(nextStart.slice(0, 4)) || curYear;
+    curNum = nextCycleYear > curYear ? 1 : curNum + 1;
+    curYear = nextCycleYear;
     curStart = nextStart;
     curStartKnown = true;
     nextStart = null;
@@ -428,39 +435,45 @@ function buildTimeline(programs: any[], today: string): Timeline {
   const nStart = nextStart ?? addMonthsIso(curStart, ADVENTURE_DURATION_MONTHS);
   const nEnd = addDaysIso(addMonthsIso(nStart, ADVENTURE_DURATION_MONTHS), -1);
   const historicalPast: PastAdv[] = cycleHistory
-    .filter((entry: any) => entry.num < curNum)
-    .sort((a: any, b: any) => b.num - a.num)
+    .filter((entry: any) => entry.year < curYear || entry.year === curYear && entry.num < curNum)
+    .sort((a: any, b: any) => b.year - a.year || b.num - a.num)
     .map((entry: any) => {
-      const nextCycleStart = cycleHistory.find((next: any) => next.num === entry.num + 1)?.start
-        || (entry.num + 1 === curNum ? curStart : null);
+      const nextCycle = cycleHistory.filter((next: any) => next.start > entry.start).sort((a: any, b: any) => a.start.localeCompare(b.start))[0];
+      const nextCycleStart = nextCycle?.start || (entry.start < curStart ? curStart : null);
       return {
-        label: `Adventure ${entry.num}`,
+        label: `Adventure ${entry.num} · ${entry.year}`,
         start: entry.start!,
         end: addDaysIso(nextCycleStart || addMonthsIso(entry.start!, ADVENTURE_DURATION_MONTHS), -1),
         num: entry.num,
+        year: entry.year,
       };
     });
   const past: PastAdv[] = historicalPast.length > 0
     ? historicalPast
-    : curNum > 1
+    : curNum > 1 || curYear > 2026
       ? [{
-          label: `Adventure ${curNum - 1}`,
+          label: `Adventure ${curNum > 1 ? curNum - 1 : 3} · ${curNum > 1 ? curYear : curYear - 1}`,
           // Legacy fallback for settings saved before cycle history was added.
           start: curNum === 2 && curStart === "2026-10-26"
             ? LEGACY_ADVENTURE_1_START
             : addMonthsIso(curStart, -ADVENTURE_DURATION_MONTHS),
           end: addDaysIso(curStart, -1),
-          num: curNum - 1,
+          num: curNum > 1 ? curNum - 1 : 3,
+          year: curNum > 1 ? curYear : curYear - 1,
         }]
       : [];
 
+  const nextYear = nextStart ? Number(nextStart.slice(0, 4)) || curYear : curYear;
+  const nextNum = nextYear > curYear ? 1 : curNum + 1;
   return {
     ADVENTURES: {
-      current: { label: `Adventure ${curNum}`, start: curStart, end: curEnd },
-      next: { label: `Adventure ${curNum + 1}`, start: nStart, end: nEnd },
+      current: { label: `Adventure ${curNum} · ${curYear}`, start: curStart, end: curEnd },
+      next: { label: `Adventure ${nextNum} · ${nextYear}`, start: nStart, end: nEnd },
       past,
     },
-    advNumbers: { current: curNum, next: curNum + 1 },
+    advNumbers: { current: curNum, next: nextNum },
+    currentYear: curYear,
+    nextYear,
     curNum,
     curStart,
     curStartKnown,
@@ -473,11 +486,20 @@ function buildTimeline(programs: any[], today: string): Timeline {
 }
 
 const tabOfNum = (n: number, cur: number): Tab => (n === cur ? "current" : n < cur ? "past" : "next");
+const regAdventureYear = (r: any, tl: Timeline) => Number(r?.adventureYear) || Number(isoDay(r?.adventureStartDate)?.slice(0, 4)) || Number(manilaDay(r?.submittedAt)?.slice(0, 4)) || tl.currentYear;
+const tabOfRegistration = (r: any, tl: Timeline, resolvedNumber?: number): Tab => {
+  const year = regAdventureYear(r, tl);
+  const num = resolvedNumber || Math.floor(Number(r?.adventure ?? r?.adventureNumber)) || tl.curNum;
+  if (year === tl.currentYear && num === tl.advNumbers.current) return "current";
+  if (year === tl.nextYear && num === tl.advNumbers.next) return "next";
+  if (year < tl.currentYear || year === tl.currentYear && num < tl.advNumbers.current) return "past";
+  return "next";
+};
 
 // Adventure a virtual-session payment belongs to (sessions have no registration, so the date decides)
 function sessionAdvNum(tl: Timeline, day: string | null): number {
   if (!day) return tl.curNum;
-  if (tl.nextStart && day >= tl.nextStart) return tl.curNum + 1;
+  if (tl.nextStart && day >= tl.nextStart) return tl.advNumbers.next;
   let n = tl.curNum;
   let s = tl.curStart;
   while (day < s && n > 1) {
@@ -493,7 +515,7 @@ function advByOpenDate(tl: Timeline, day: string): number {
   const cycles = [
     ...tl.ADVENTURES.past,
     { ...tl.ADVENTURES.current, num: tl.curNum },
-    { ...tl.ADVENTURES.next, num: tl.curNum + 1 },
+    { ...tl.ADVENTURES.next, num: tl.advNumbers.next },
   ].sort((a, b) => a.start.localeCompare(b.start));
   const first = cycles[0];
   if (!first) return tl.curNum;
@@ -510,7 +532,7 @@ function advByOpenDate(tl: Timeline, day: string): number {
 // For a registration that is known to be a renewal: the first Adventure that had NOT started yet on `day`
 function firstUnstartedAdv(tl: Timeline, day: string): number | null {
   if (tl.curStartKnown && day < tl.curStart && day >= addMonthsIso(tl.curStart, -ADVENTURE_DURATION_MONTHS)) return tl.curNum;
-  if (tl.nextStart && day < tl.nextStart && day >= tl.curStart) return tl.curNum + 1;
+  if (tl.nextStart && day < tl.nextStart && day >= tl.curStart) return tl.advNumbers.next;
   return null;
 }
 
@@ -547,7 +569,7 @@ function regAdventureNum(r: any, ctx: RegCtx): number {
 
   let n = day ? advByOpenDate(tl, day) : tl.curNum;
   if (ctx.renewalIds.has(String(r?.id)) || isRenewalReg(r)) {
-    const up = day ? firstUnstartedAdv(tl, day) : tl.nextStart ? tl.curNum + 1 : tl.curNum;
+    const up = day ? firstUnstartedAdv(tl, day) : tl.nextStart ? tl.advNumbers.next : tl.curNum;
     if (up != null) n = Math.max(n, up);
   }
   return n;
@@ -610,7 +632,7 @@ const sortedBalancesOf = (r: any): any[] =>
 
 type PaymentKind = "session" | "downpayment" | "registration";
 type DetailItem = { uid: string; acc: Account; payment: Payment; type: PaymentKind; seq?: number; seqTotal?: number };
-type PaymentItem = { uid: string; acc: Account; payment: Payment; type: "session" | "registration"; seq: number; seqTotal: number; advNum: number; tab: Tab };
+type PaymentItem = { uid: string; acc: Account; payment: Payment; type: "session" | "registration"; seq: number; seqTotal: number; advNum: number; advYear: number; tab: Tab };
 type LedgerRow = { key: string; kind: PaymentKind; label: string; date: string; method: string; ref: string; amount: number; verified: boolean; rejected: boolean; regId?: string; child?: string; advNum: number | null; item: DetailItem };
 // One row of the list = one student (all of that student's payments grouped together)
 type PaymentGroup = {
@@ -974,19 +996,23 @@ function AdminPaymentsPageInner() {
   // (Programs & Registration Control). Falls back to the master program's dates.
   const advStartOf = (r: any): string | undefined => {
     const n = advOf(r);
-    const historicalStart = getAdventureStartFromHistory(r.program, n, renewalSettings);
+    const rowYear = regAdventureYear(r, tl);
+    const programHistory = renewalSettings.find((p: any) => p.programKey === r.program)?.cycleHistory || [];
+    const historicalStart = programHistory.find((entry: any) =>
+      Number(entry.adventureNumber) === n && Number(entry.adventureYear || String(entry.startDate).slice(0, 4)) === rowYear
+    )?.startDate || getAdventureStartFromHistory(r.program, n, renewalSettings);
     if (historicalStart) return historicalStart;
-    const own = getProgramAdventureStart(renewalSettings, r.program, n, today);
+    const own = getProgramAdventureStart(renewalSettings, r.program, n, today, rowYear);
     if (own) return own;
 
     if (n === tl.curNum) return tl.curStart;
-    if (n === tl.curNum + 1) return ADVENTURES.next.start;
+    if (n === tl.advNumbers.next && rowYear === tl.nextYear) return ADVENTURES.next.start;
     // For past adventures, prefer the registration's own stored adventureStartDate
     // (saved at approval time) over the backwards-estimated past[] start, which
     // is only approximate (curStart minus ADVENTURE_DURATION_MONTHS).
     const storedStart = r?.adventureStartDate ? String(r.adventureStartDate).slice(0, 10) : null;
     if (storedStart) return storedStart;
-    return ADVENTURES.past.find((p) => p.num === n)?.start;
+    return ADVENTURES.past.find((p) => p.num === n && (!p.year || p.year === rowYear))?.start;
   };
 
   // everything that is not coming from the renewal settings or the Renewals records (shown in the red banner)
@@ -1010,7 +1036,7 @@ function AdminPaymentsPageInner() {
     setSearch(urlSearch);
     const requestedAdventure = Number(searchParams.get("adventure"));
     if (Number.isInteger(requestedAdventure) && requestedAdventure > 0) {
-      setView(tabOfNum(requestedAdventure, tl.curNum));
+      setView(requestedAdventure === tl.advNumbers.next && tl.nextYear > tl.currentYear ? "next" : tabOfNum(requestedAdventure, tl.curNum));
     }
   }, [loading, urlSearch, tl.curNum, searchParams]);
 
@@ -1020,7 +1046,7 @@ function AdminPaymentsPageInner() {
       const r = allRegistrations.find((x) => x.id === d.uid);
       return r ? advOf(r) : null;
     }
-    if (d.type === "downpayment") return tl.curNum + 1;
+    if (d.type === "downpayment") return tl.advNumbers.next;
     return sessionAdvNum(tl, manilaDay(d.payment.submittedAt));
   }
 
@@ -1030,21 +1056,23 @@ function AdminPaymentsPageInner() {
     accounts.forEach((acc) => {
       (acc.sessionPayments || []).forEach((p) => {
         const advNum = sessionAdvNum(tl, manilaDay(p.submittedAt));
-        flat.push({ uid: acc.id, acc, payment: { ...p, advNum }, type: "session", seq: 1, seqTotal: 1, advNum, tab: tabOfNum(advNum, tl.curNum) });
+        const advYear = Number(manilaDay(p.submittedAt)?.slice(0, 4)) || tl.currentYear;
+        flat.push({ uid: acc.id, acc, payment: { ...p, advNum }, type: "session", seq: 1, seqTotal: 1, advNum, advYear, tab: tabOfRegistration({ adventureNumber: advNum, adventureYear: advYear, submittedAt: p.submittedAt }, tl, advNum) });
       });
     });
 
     registrations.forEach((r) => {
       const regAcc = regAccountOf(r);
       const advNum = advOf(r);
-      const tab = tabOfNum(advNum, tl.curNum);
+      const tab = tabOfRegistration(r, tl, advNum);
 
       // the first payment
-      flat.push({ uid: r.id, acc: regAcc, type: "registration", seq: 1, seqTotal: 1, payment: firstPaymentOf(r, advNum), advNum, tab });
+      const advYear = regAdventureYear(r, tl);
+      flat.push({ uid: r.id, acc: regAcc, type: "registration", seq: 1, seqTotal: 1, payment: firstPaymentOf(r, advNum), advNum, advYear, tab });
 
       // later payments of the remaining balance (encoded by the admin) stay with their registration
       balancePaymentsOf(r).forEach((b: any) => {
-        flat.push({ uid: r.id, acc: regAcc, type: "registration", seq: 1, seqTotal: 1, payment: balancePaymentOf(r, b, advNum), advNum, tab });
+        flat.push({ uid: r.id, acc: regAcc, type: "registration", seq: 1, seqTotal: 1, payment: balancePaymentOf(r, b, advNum), advNum, advYear, tab });
       });
     });
 
@@ -1180,32 +1208,38 @@ function AdminPaymentsPageInner() {
         (payment.referenceNumber || "").toLowerCase().includes(q)
       )
     );
-    const map = new Map<number, PaymentItem[]>();
+    const map = new Map<string, PaymentItem[]>();
     rows.forEach((it) => {
-      if (!map.has(it.advNum)) map.set(it.advNum, []);
-      map.get(it.advNum)!.push(it);
+      const key = `${it.advYear}-${it.advNum}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(it);
     });
     const unpaidRegistrations = allRegistrations.filter((r) => {
-      if (tabOfNum(advOf(r), tl.curNum) !== "past" || String(r.status || "").toLowerCase() === "expired") return false;
+      if (tabOfRegistration(r, tl, advOf(r)) !== "past" || String(r.status || "").toLowerCase() === "expired") return false;
       if (r.receiptUrl || r.receiptBase64 || Number(r.amountPaid) > 0) return false;
       if (isExcluded(r.childInfo?.firstName, r.childInfo?.lastName, fullChildName(r))) return false;
       if (!q) return true;
       return `${fullChildName(r)} ${r.parentInfo?.name || ""} ${r.parentInfo?.email || ""} ${r.program || ""}`.toLowerCase().includes(q);
     });
-    const unpaidByAdventure = new Map<number, any[]>();
+    const unpaidByAdventure = new Map<string, any[]>();
     unpaidRegistrations.forEach((r) => {
       const num = advOf(r);
-      if (!unpaidByAdventure.has(num)) unpaidByAdventure.set(num, []);
-      unpaidByAdventure.get(num)!.push(r);
+      const key = `${regAdventureYear(r, tl)}-${num}`;
+      if (!unpaidByAdventure.has(key)) unpaidByAdventure.set(key, []);
+      unpaidByAdventure.get(key)!.push(r);
     });
 
-    const adventureNumbers = new Set([...map.keys(), ...unpaidByAdventure.keys()]);
-    const out = Array.from(adventureNumbers).map((num) => ({
+    const adventureKeys = new Set([...map.keys(), ...unpaidByAdventure.keys()]);
+    const out = Array.from(adventureKeys).map((key) => {
+      const [year, num] = key.split("-").map(Number);
+      return {
       num,
-      items: [...(map.get(num) || [])].sort((a, b) => new Date(b.payment.submittedAt || 0).getTime() - new Date(a.payment.submittedAt || 0).getTime()),
-      unpaid: unpaidByAdventure.get(num) || [],
-    }));
-    out.sort((a, b) => b.num - a.num);
+      year,
+      items: [...(map.get(key) || [])].sort((a, b) => new Date(b.payment.submittedAt || 0).getTime() - new Date(a.payment.submittedAt || 0).getTime()),
+      unpaid: unpaidByAdventure.get(key) || [],
+      };
+    });
+    out.sort((a, b) => b.year - a.year || b.num - a.num);
     return { groups: out, count: rows.length, unpaidCount: unpaidRegistrations.length };
   }, [pastItems, allRegistrations, search, tl, regAdvMap]);
 
@@ -1214,7 +1248,7 @@ function AdminPaymentsPageInner() {
   // so families who have not paid yet still show up as "No receipt yet".
   const renewalRowsAll = useMemo(() => {
     return allRegistrations
-      .filter((r) => tabOfNum(advOf(r), tl.curNum) === "next" && !isExcluded(
+      .filter((r) => tabOfRegistration(r, tl, advOf(r)) === "next" && !isExcluded(
         r.childInfo?.firstName,
         r.childInfo?.lastName,
         `${r.childInfo?.firstName ?? ""} ${r.childInfo?.lastName ?? ""}`
@@ -1656,7 +1690,7 @@ function AdminPaymentsPageInner() {
     paidOnTouched.current = false;
     methodTouched.current = false;
     const adventureNum = regAdventureNum(r, regCtx);
-    setManualAdventureMode(adventureNum < tl.curNum ? "past" : adventureNum === tl.curNum + 1 ? "next" : "current");
+    setManualAdventureMode(tabOfRegistration(r, tl, adventureNum));
     setManualOpen(true);
   }
 
@@ -1669,7 +1703,11 @@ function AdminPaymentsPageInner() {
 
   const registrationOptions = useMemo(() => {
     const q = parentFilter.toLowerCase();
-    const targetAdventure = tl.curNum + (manualAdventureMode === "next" ? 1 : manualAdventureMode === "past" ? -1 : 0);
+    const targetAdventure = manualAdventureMode === "next"
+      ? tl.advNumbers.next
+      : manualAdventureMode === "past"
+        ? ADVENTURES.past[0]?.num ?? Math.max(1, tl.curNum - 1)
+        : tl.curNum;
     const matching = allRegistrations
       .filter((r) => {
         const name = `${r.childInfo?.firstName ?? ""} ${r.childInfo?.lastName ?? ""} ${r.parentInfo?.name ?? ""} ${r.parentInfo?.email ?? ""}`;
@@ -1774,6 +1812,12 @@ function AdminPaymentsPageInner() {
     () => (form.type === "registration" ? allRegistrations.find((r) => r.id === form.registrationId) ?? null : null),
     [form.type, form.registrationId, allRegistrations]
   );
+  const registrationSearchQuery = parentFilter.trim();
+  const selectedRegistrationMatchesSearch = !!selectedReg &&
+    fullChildName(selectedReg).toLowerCase() === registrationSearchQuery.toLowerCase();
+  const showRegistrationSuggestions = form.type === "registration" &&
+    registrationSearchQuery.length > 0 &&
+    !selectedRegistrationMatchesSearch;
 
   const selectedAcc = useMemo(
     () => (form.type !== "registration" ? allAccounts.find((a) => a.id === form.accountId) ?? null : null),
@@ -1913,7 +1957,7 @@ function AdminPaymentsPageInner() {
   // Registration payments follow their REGISTRATION; session payments follow the date paid.
   const landsIn = useMemo(() => {
     if (form.type === "registration") return selectedReg ? `Adventure ${advOf(selectedReg)}` : null;
-    if (form.type === "downpayment") return `Adventure ${tl.curNum + 1}`;
+    if (form.type === "downpayment") return ADVENTURES.next.label;
     if (!form.paidOn) return null;
     return `Adventure ${sessionAdvNum(tl, form.paidOn)}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2188,7 +2232,7 @@ function AdminPaymentsPageInner() {
         rows.push({
           key: "dp-" + a.id, kind: "downpayment", label: "Renewal Downpayment", date: dp.submittedAt, method: dp.paymentMethod || "", ref: dp.referenceNumber || "",
           amount: dp.amountPaid || 0, verified: dp.verified, rejected: dp.rejected, child: a.childName,
-          advNum: tl.curNum + 1,
+          advNum: tl.advNumbers.next,
           item: { uid: a.id, acc: a, payment: dpToPayment(a), type: "downpayment", seq: 1, seqTotal: 1 },
         });
     });
@@ -2397,7 +2441,7 @@ function AdminPaymentsPageInner() {
     background: "white", color: "#64748b", cursor: "pointer", outline: "none", fontFamily: "inherit",
   };
 
-  const showPastTab = tl.curNum > 1 || pastItems.length > 0;
+  const showPastTab = ADVENTURES.past.length > 0 || pastItems.length > 0;
 
   return (
     <AppShell title="Payment Tracking">
@@ -3050,9 +3094,9 @@ function AdminPaymentsPageInner() {
                       <span style={label}>Adventure</span>
                       <div style={{ display: "flex", gap: "8px", padding: "4px", borderRadius: "12px", background: "#f1f5f9" }}>
                         {([
-                          ...(tl.curNum > 1 ? [{ mode: "past" as const, title: `Past · Adventure ${tl.curNum - 1}` }] : []),
+                          ...(ADVENTURES.past.length > 0 ? [{ mode: "past" as const, title: `Past · ${ADVENTURES.past[0].label}` }] : []),
                           { mode: "current" as const, title: `Current · Adventure ${tl.curNum}` },
-                          { mode: "next" as const, title: `Next · Adventure ${tl.curNum + 1}` },
+                          { mode: "next" as const, title: `Next · ${ADVENTURES.next.label}` },
                         ]).map(({ mode, title }) => (
                           <button
                             key={mode}
@@ -3075,26 +3119,75 @@ function AdminPaymentsPageInner() {
 
                   <div style={field}>
                     <span style={label}>{form.type === "registration" ? `Registration · Adventure ${tl.curNum + (manualAdventureMode === "next" ? 1 : manualAdventureMode === "past" ? -1 : 0)}` : "Parent account"}</span>
-                    <input value={parentFilter} onChange={(e) => setParentFilter(e.target.value)} placeholder="Type to filter by name or email…" style={{ ...input, marginBottom: "6px" }} />
                     {form.type === "registration" ? (
-                      <select value={form.registrationId} onChange={(e) => {
-                        const chosen = allRegistrations.find((r) => String(r.id) === e.target.value);
-                        setF({
-                          registrationId: e.target.value,
-                          amountPaid: ocrAmountText,
-                          waiveInterest: false,
-                          previousAdventureBalance: typeof chosen?.previousAdventureBalance === "number" ? String(chosen.previousAdventureBalance) : "",
-                        });
-                      }} style={input}>
-                        <option value="">Select registration…</option>
-                        {registrationOptions.length === 0 && <option value="" disabled>No registrations for this Adventure</option>}
-                        {registrationOptions.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {fullChildName(r)} — {r.parentInfo?.name || r.parentInfo?.email}{r.program ? ` · ${r.program}` : ""} · {registrationSessionInfo(r).days} · {registrationSessionInfo(r).session} · {r.status}
-                          </option>
-                        ))}
-                      </select>
+                      <div style={{ position: "relative" }}>
+                        <input
+                          value={parentFilter}
+                          onChange={(e) => {
+                            setParentFilter(e.target.value);
+                            if (form.registrationId) setF({ registrationId: "", previousAdventureBalance: "" });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && showRegistrationSuggestions && registrationOptions[0]) {
+                              e.preventDefault();
+                              const chosen = registrationOptions[0];
+                              setF({
+                                registrationId: chosen.id,
+                                amountPaid: ocrAmountText,
+                                waiveInterest: false,
+                                previousAdventureBalance: typeof chosen.previousAdventureBalance === "number" ? String(chosen.previousAdventureBalance) : "",
+                              });
+                              setParentFilter(fullChildName(chosen));
+                            }
+                          }}
+                          placeholder="Search student, parent, or email…"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded={showRegistrationSuggestions}
+                          aria-controls="payment-registration-suggestions"
+                          style={{ ...input, marginBottom: "6px" }}
+                        />
+                        {showRegistrationSuggestions && (
+                          <div
+                            id="payment-registration-suggestions"
+                            role="listbox"
+                            aria-label="Matching registrations"
+                            style={{ position: "absolute", zIndex: 20, top: "calc(100% - 4px)", left: 0, right: 0, maxHeight: "240px", overflowY: "auto", border: "1px solid #cbd5e1", borderRadius: "12px", background: "white", boxShadow: "0 12px 28px rgba(15,23,42,0.16)" }}
+                          >
+                            {registrationOptions.length ? registrationOptions.map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                role="option"
+                                aria-selected={form.registrationId === r.id}
+                                onClick={() => {
+                                  setF({
+                                    registrationId: r.id,
+                                    amountPaid: ocrAmountText,
+                                    waiveInterest: false,
+                                    previousAdventureBalance: typeof r.previousAdventureBalance === "number" ? String(r.previousAdventureBalance) : "",
+                                  });
+                                  setParentFilter(fullChildName(r));
+                                }}
+                                style={{ display: "block", width: "100%", border: "none", borderBottom: "1px solid #f1f5f9", background: "white", padding: "10px 12px", textAlign: "left", cursor: "pointer" }}
+                              >
+                                <span style={{ display: "block", color: "#0f172a", fontSize: "13px", fontWeight: 700 }}>{fullChildName(r)}</span>
+                                <span style={{ display: "block", marginTop: "3px", color: "#64748b", fontSize: "11px" }}>
+                                  {r.parentInfo?.name || r.parentInfo?.email}{r.program ? ` · ${r.program}` : ""} · {registrationSessionInfo(r).days} · {registrationSessionInfo(r).session} · {r.status}
+                                </span>
+                              </button>
+                            )) : (
+                              <p style={{ margin: 0, padding: "12px", color: "#64748b", fontSize: "12px" }}>No registrations match this search for the selected Adventure.</p>
+                            )}
+                          </div>
+                        )}
+                        {selectedReg && selectedRegistrationMatchesSearch && (
+                          <p style={{ margin: "0 0 6px", color: "#64748b", fontSize: "11px" }}>Selected: {fullChildName(selectedReg)}. Edit the search to choose a different student.</p>
+                        )}
+                      </div>
                     ) : (
+                      <>
+                        <input value={parentFilter} onChange={(e) => setParentFilter(e.target.value)} placeholder="Type to filter by name or email…" style={{ ...input, marginBottom: "6px" }} />
                       <select value={form.accountId} onChange={(e) => setF({ accountId: e.target.value, amountPaid: ocrAmountText })} style={input}>
                         <option value="">Select parent…</option>
                         {parentOptions.map((a) => (
@@ -3103,6 +3196,7 @@ function AdminPaymentsPageInner() {
                           </option>
                         ))}
                       </select>
+                      </>
                     )}
                   </div>
 
@@ -3984,7 +4078,7 @@ function AdminPaymentsPageInner() {
         <>
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 12px", padding: "10px 16px", marginBottom: "12px", borderRadius: "14px", background: "#f8faff", border: "1px solid #e8efff", fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
             <span>
-              ℹ️ <b>Adventure {advNumbers.next} · one row = one registration</b> (new and existing families)
+              ℹ️ <b>{ADVENTURES.next.label} · one row = one registration</b> (new and existing families)
               {tl.nextStart ? `, starts ${fmtDate(tl.nextStart)}` : ", start date not set yet"}.
               {" "}Rows with <b>no receipt</b> are clickable: tap one to record that family&apos;s payment.
             </span>
@@ -4002,7 +4096,7 @@ function AdminPaymentsPageInner() {
               <div style={{ padding: "60px 24px", textAlign: "center" }}>
                 <div style={{ fontSize: "40px", marginBottom: "10px" }}>🗂️</div>
                 <div style={{ fontWeight: 800, color: "#002f76", fontSize: "16px", marginBottom: "4px" }}>
-                  {renewalRowsAll.length === 0 ? `No Adventure ${advNumbers.next} registrations yet` : "No registrations match"}
+                  {renewalRowsAll.length === 0 ? `No ${ADVENTURES.next.label} registrations yet` : "No registrations match"}
                 </div>
                 <div style={{ color: "#94a3b8", fontSize: "13px" }}>
                   {renewalRowsAll.length === 0 ? "New and returning families will show up here as soon as they register." : "Try another filter or clear the search box."}
@@ -4288,21 +4382,21 @@ function AdminPaymentsPageInner() {
                 : "No past payments or unpaid registrations match your search."}
             </div>
           ) : (
-            paginatedPastGroups.map(({ num, items, unpaid }) => {
-              const range = ADVENTURES.past.find((p) => p.num === num);
+            paginatedPastGroups.map(({ num, year, items, unpaid }) => {
+              const range = ADVENTURES.past.find((p) => p.num === num && p.year === year);
               const families = new Set([
                 ...items.map((i) => i.acc.email || i.uid),
                 ...unpaid.map((r) => r.parentInfo?.email || r.id),
               ]).size;
               return (
-                <div key={num}>
+                <div key={`${year}-${num}`}>
                   {/* Adventure header */}
                   <div style={{ padding: "16px 24px", background: "linear-gradient(135deg, #f8faff 0%, #f0f4ff 100%)", borderBottom: "1px solid #e8efff", display: "flex", alignItems: "center", gap: "12px" }}>
                     <div style={{ width: "36px", height: "36px", borderRadius: "50%", background: "linear-gradient(135deg, #0050d5, #7c3aed)", display: "flex", alignItems: "center", justifyContent: "center", color: "white", fontSize: "16px", fontWeight: 800 }}>
                       {num}
                     </div>
                     <div>
-                      <div style={{ fontWeight: 800, fontSize: "15px", color: "#002f76" }}>Adventure {num}</div>
+                      <div style={{ fontWeight: 800, fontSize: "15px", color: "#002f76" }}>Adventure {num} · {year}</div>
                       <div style={{ fontSize: "11px", color: "#94a3b8" }}>
                         {range ? `${fmtDate(range.start)} — ${fmtDate(range.end)} · ` : ""}
                         {items.length} payment{items.length !== 1 ? "s" : ""} · {unpaid.length} unpaid registration{unpaid.length !== 1 ? "s" : ""} from {families} {families !== 1 ? "families" : "family"}

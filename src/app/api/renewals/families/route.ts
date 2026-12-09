@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/auth-guard";
+import { getUpcomingAdventureNumber, getUpcomingAdventureYear, getCurrentAdventureYear } from "@/lib/adventure-cycle";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +79,13 @@ export async function GET(request: Request) {
       Number(selectedPeriodDoc?.targetAdventure) ||
       Number((String(selectedPeriodDoc?.targetProgram || "").match(/adventure\s*(\d+)/i) || [])[1]) ||
       (legacyAdventureMatch ? Number(legacyAdventureMatch[1]) + 1 : 2);
+    const renewalSettingsDoc = await db.collection("settings").findOne({ _key: "renewal_settings_v2" });
+    const adventureSettings = renewalSettingsDoc?.programs || [];
+    const nextCycleNumber = getUpcomingAdventureNumber("Discovery Club: Curious Explorer", adventureSettings);
+    const nextCycleYear = getUpcomingAdventureYear("Discovery Club: Curious Explorer", adventureSettings);
+    const targetAdventureYear = Number(selectedPeriodDoc?.targetAdventureYear || selectedPeriodDoc?.adventureYear) ||
+      Number((String(period || "").match(/(?:adventure|renewal)[-_ ]?(\d{4})/i) || [])[1]) ||
+      (targetAdventure === nextCycleNumber ? nextCycleYear : getCurrentAdventureYear("Discovery Club: Curious Explorer", adventureSettings));
     const prevAdventure = targetAdventure > 1 ? targetAdventure - 1 : 1;
 
     const PROGRAM_DISPLAY_MAP: Record<string, string> = {
@@ -91,15 +99,20 @@ export async function GET(request: Request) {
     };
 
     // Load pioneer families, registrations targeting current cycle, and all historical approved registrations
-    const targetAdvPattern = new RegExp(`^adventure[-_ ]?${targetAdventure}$`, "i");
+    const targetAdvPattern = new RegExp(`^adventure[-_ ]?(?:${targetAdventureYear}[-_ ]?)?${targetAdventure}$`, "i");
+    const legacyTargetYear = {
+      adventureYear: { $exists: false },
+      adventureStartDate: { $gte: `${targetAdventureYear}-01-01`, $lt: `${targetAdventureYear + 1}-01-01` },
+    };
     const [pioneerDocs, targetRegistrations, allApprovedRegistrations] = await Promise.all([
       db.collection("pioneer_families").find({}).toArray(),
       db.collection("student_registrations").find({
         status: { $in: ["approved", "active", "reserved"] },
         $or: [
-          { adventureNumber: targetAdventure },
-          { period: targetAdventure },
-          { period: targetAdvPattern },
+          { adventureNumber: targetAdventure, adventureYear: targetAdventureYear },
+          { adventureNumber: targetAdventure, ...legacyTargetYear },
+          { period: targetAdventure, ...legacyTargetYear },
+          { period: targetAdvPattern, $or: [{ adventureYear: targetAdventureYear }, legacyTargetYear] },
           ...(period && period !== "all" ? [{ renewalPeriod: period }] : []),
         ],
       }).toArray(),

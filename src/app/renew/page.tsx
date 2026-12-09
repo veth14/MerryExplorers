@@ -6,6 +6,7 @@ import Link from "next/link";
 import { m, AnimatePresence } from "framer-motion";
 import { PROGRAM_SLOTS, UNIFORM_KIT } from "@/data/landing";
 import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
+import { getUpcomingAdventureNumber, getUpcomingAdventureYear } from "@/lib/adventure-cycle";
 import { SiteHeader } from "@/components/landing/site-header";
 import { DreamBanner } from "@/components/DreamBanner";
 import SignatureCanvas from "react-signature-canvas";
@@ -250,21 +251,24 @@ export default function RenewPage() {
   }, [parentInfo?.email]);
 
   // Program renewal settings for dynamic Adventure cycle # & dates
-  const [renewalSettings, setRenewalSettings] = useState<Record<string, { currentAdventure: number; targetAdventure: number; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }>>({});
+  const [renewalSettings, setRenewalSettings] = useState<Record<string, { programKey: string; currentAdventure: number; currentAdventureYear: number; targetAdventure: number; targetAdventureYear: number; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }>>({});
 
   useEffect(() => {
     fetch("/api/renewal-settings")
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.programs)) {
-          const map: Record<string, { currentAdventure: number; targetAdventure: number; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }> = {};
+          const map: Record<string, { programKey: string; currentAdventure: number; currentAdventureYear: number; targetAdventure: number; targetAdventureYear: number; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }> = {};
           d.programs.forEach((p: any) => {
-            const targetAdv = p.nextAdventureStart
-              ? (p.currentAdventure ?? 1) + 1
-              : (p.currentAdventure ?? 2) + 1;
+            const targetAdv = getUpcomingAdventureNumber(p.programKey, d.programs);
+            const currentYear = p.currentAdventureYear || Number(p.adventureStartDate?.slice(0, 4)) || 2026;
+            const targetYear = getUpcomingAdventureYear(p.programKey, d.programs);
             const settingItem = {
+              programKey: p.programKey,
               currentAdventure: p.currentAdventure ?? 2,
+              currentAdventureYear: currentYear,
               targetAdventure: targetAdv,
+              targetAdventureYear: targetYear,
               nextAdventureStart: p.nextAdventureStart ?? null,
               renewalOpen: p.renewalOpen !== false,
               closedClasses: Array.isArray(p.closedClasses) ? p.closedClasses : [],
@@ -291,6 +295,8 @@ export default function RenewPage() {
   const masterProgramSettings = renewalSettings["Discovery Club: Curious Explorer"];
   const displayTargetAdventure = masterProgramSettings?.targetAdventure ?? 3;
   const displayCurrentAdventure = masterProgramSettings?.currentAdventure ?? 2;
+  const displayTargetAdventureYear = masterProgramSettings?.targetAdventureYear ?? 2026;
+  const displayCurrentAdventureYear = masterProgramSettings?.currentAdventureYear ?? 2026;
 
   // Determine if downpayment is required today based on the selected program's setting
   const selectedProgramSettings = selectedProgram
@@ -360,6 +366,7 @@ export default function RenewPage() {
           isPromoRegistration: promoAccepted,
           amountDue,
           targetAdventure: displayTargetAdventure,
+          targetAdventureYear: displayTargetAdventureYear,
           downpaymentDeferred: !isDownpaymentRequired,
           downpaymentStartDate: downpaymentStartDate || null,
           uniformOrdered,
@@ -431,11 +438,11 @@ export default function RenewPage() {
             <div className="absolute -top-4 left-1/2 h-[26px] w-[92px] -translate-x-1/2 rotate-2 rounded border-2 border-[#0b2a82]/25 bg-[repeating-linear-gradient(45deg,#ffd23f_0_9px,#ffe066_9px_18px)]" />
             <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full border-4 border-[#0b2a82] bg-emerald-100 text-4xl shadow-[0_6px_0_#0b2a82]">🎉</div>
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border-2 border-[#0b2a82] bg-[#fff6cf] px-4 py-1.5 text-[11px] font-extrabold uppercase tracking-wide text-[#0b2a82]">
-              <span>🌟</span> 2026 Adventure {displayTargetAdventure}
+              <span>🌟</span> Adventure {displayTargetAdventure} · {displayTargetAdventureYear}
             </div>
             <h1 className="mx-auto mb-3 max-w-xl text-[26px] font-black leading-tight text-[#0b2a82] sm:text-[32px]">Already Registered!</h1>
             <p className="mx-auto mb-4 max-w-lg text-[15px] font-medium leading-relaxed text-[#3d5a99]">
-              A registration for <strong className="text-[#0b2a82]">{childName}</strong> was found for <strong className="text-[#0b2a82]">Adventure {displayTargetAdventure}</strong>.
+              A registration for <strong className="text-[#0b2a82]">{childName}</strong> was found for <strong className="text-[#0b2a82]">Adventure {displayTargetAdventure} · {displayTargetAdventureYear}</strong>.
             </p>
             {prefillData?.existingRegistrationSubmittedAt && (
               <p className="mx-auto mb-4 max-w-xl rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-[13px] font-semibold leading-relaxed text-amber-900">
@@ -492,7 +499,7 @@ export default function RenewPage() {
               <p className="text-[12px] text-[#3d5a99] italic text-center">By registering my child with Merry Explorers Playgroup Learning Center, I confirm that I have read, understood, and agree to the following program terms and policies:</p>
               <div className="space-y-1">
                 <p className="font-extrabold text-[#0b2a82]">1. ADVENTURE / CYCLE</p>
-                <p>For Merry Explorers, &quot;Adventure&quot; means &quot;Cycle.&quot; Adventure 1, Adventure 2, Adventure 3, and so on refer to the succeeding stages of the program.</p>
+                <p>For Merry Explorers, &quot;Adventure&quot; means a program cycle. Adventure numbers restart at 1 each calendar year; the year shown with each number identifies the cycle.</p>
               </div>
               <div className="space-y-2">
                 <p className="font-extrabold text-[#0b2a82]">2. REGISTRATION & PAYMENT</p>
@@ -562,7 +569,7 @@ export default function RenewPage() {
             Adventure {displayTargetAdventure} Renewal
           </h1>
           <p className="vp-sub text-[15px] max-w-md">
-            Welcome back! Secure <strong>{childNick}&apos;s</strong> slot for 2026 Adventure {displayTargetAdventure} in a few quick steps.
+            Welcome back! Secure <strong>{childNick}&apos;s</strong> slot for Adventure {displayTargetAdventure} · {displayTargetAdventureYear} in a few quick steps.
           </p>
         </div>
 
@@ -600,16 +607,16 @@ export default function RenewPage() {
                 <div className="mb-6 rounded-[22px] bg-gradient-to-r from-[#0b2a82] to-[#1f7ae0] p-6 text-white border-3 border-[#0b2a82] shadow-[0_6px_0_#0b2a82] relative overflow-hidden">
                   <div className="relative z-10">
                     <div className="inline-block px-3 py-1 rounded-full bg-[#ffd23f] text-[#0b2a82] text-[11px] font-black uppercase tracking-wider mb-2">
-                      🌟 2026 ADVENTURE {displayTargetAdventure}
+                      🌟 ADVENTURE {displayTargetAdventure} · {displayTargetAdventureYear}
                     </div>
                     <h2 className="text-[26px] sm:text-[30px] font-black leading-tight mb-2">
                       Hello, {childNick}!
                     </h2>
                     <p className="text-[14px] text-white/95 font-medium leading-relaxed">
-                      We are thrilled to welcome you to <strong>Adventure {displayTargetAdventure}</strong>! Your details from <strong>Adventure {displayCurrentAdventure}</strong> are already verified below — simply review and choose your preferred schedule.
+                      We are thrilled to welcome you to <strong>Adventure {displayTargetAdventure} · {displayTargetAdventureYear}</strong>! Your details from <strong>Adventure {displayCurrentAdventure} · {displayCurrentAdventureYear}</strong> are already verified below — simply review and choose your preferred schedule.
                     </p>
                     <div className="mt-3 inline-flex items-center gap-2 rounded-xl bg-white/20 px-3 py-1.5 text-[12px] font-extrabold">
-                      <span>✓</span> Adventure {displayTargetAdventure} Priority Reservation Active
+                      <span>✓</span> Adventure {displayTargetAdventure} · {displayTargetAdventureYear} Priority Reservation Active
                     </div>
                   </div>
                 </div>
@@ -663,10 +670,10 @@ export default function RenewPage() {
                     <span>NOTE &amp; DISCLAIMER</span>
                   </div>
                   <p className="font-bold text-[#0b2a82] leading-snug">
-                    Please ensure to settle your <strong>2026 Adventure {displayCurrentAdventure} Balance</strong> before you can proceed to the registration.
+                    Please ensure to settle your <strong>Adventure {displayCurrentAdventure} · {displayCurrentAdventureYear} Balance</strong> before you can proceed to the registration.
                   </p>
                   <p className="mt-2 font-medium italic text-[#3d5a99] text-[12px] bg-white/80 p-3 rounded-xl border-2 border-[#b6dcf5]">
-                    &quot;In the event that a family has unsettled balance, your downpayment for the 2026 Adventure {displayTargetAdventure} will be credited as your balance payment for the 2026 Adventure {displayCurrentAdventure}.&quot;
+                    &quot;In the event that a family has unsettled balance, your downpayment for Adventure {displayTargetAdventure} · {displayTargetAdventureYear} will be credited as your balance payment for Adventure {displayCurrentAdventure} · {displayCurrentAdventureYear}.&quot;
                   </p>
                 </div>
 
@@ -690,10 +697,10 @@ export default function RenewPage() {
               <m.div key="step1" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} transition={{ duration: 0.25 }}>
                 <div className="mb-3">
                   <span className="vp-tag text-[12px] font-black uppercase">
-                    🌟 2026 Adventure {displayTargetAdventure}
+                    🌟 Adventure {displayTargetAdventure} · {displayTargetAdventureYear}
                   </span>
                 </div>
-                <h2 className="vp-h2 text-[24px] mb-1">Choose an Adventure {displayTargetAdventure} Program</h2>
+                <h2 className="vp-h2 text-[24px] mb-1">Choose an Adventure {displayTargetAdventure} · {displayTargetAdventureYear} Program</h2>
                 <p className="vp-sub mb-4">Follow both steps to choose {childNick ? `${childNick}'s` : "your child's"} class. You must choose a session time before continuing.</p>
                 <div className="mb-6 grid gap-2 sm:grid-cols-2" aria-label="Program selection steps">
                   <div className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 ${selectedProgram ? "border-emerald-400 bg-emerald-50" : "border-[#0b2a82] bg-[#fff6cf]"}`}>
@@ -757,7 +764,8 @@ export default function RenewPage() {
                       const isSelected = selectedProgram === p.id;
                       const programSlotData = slots[p.id] || {};
                       const progSettings = renewalSettings[p.name] || renewalSettings[p.id] || Object.values(renewalSettings)[0];
-                      const advNumber = progSettings?.targetAdventure ?? (progSettings?.currentAdventure ? progSettings.currentAdventure + 1 : 3);
+                      const advNumber = progSettings?.targetAdventure ?? getUpcomingAdventureNumber(p.name, Object.values(renewalSettings));
+                      const advYear = progSettings?.targetAdventureYear ?? getUpcomingAdventureYear(p.name, Object.values(renewalSettings));
                       const startDateStr = progSettings?.nextAdventureStart
                         ? new Date(progSettings.nextAdventureStart).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                         : null;
@@ -798,7 +806,7 @@ export default function RenewPage() {
                                   <>
                                     {isAdventureProg && (
                                       <span className="rounded-full bg-[#0b2a82]/10 border border-[#0b2a82]/20 px-2 py-0.5 text-[10.5px] font-black uppercase text-[#0b2a82]">
-                                        Adventure {advNumber}
+                                        Adventure {advNumber} · {advYear}
                                       </span>
                                     )}
                                     {startDateStr && (
@@ -1120,7 +1128,7 @@ export default function RenewPage() {
               <m.div key="step3" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} transition={{ duration: 0.25 }}>
                 <div className="mb-3">
                   <span className="vp-tag text-[12px] font-black uppercase">
-                    🌟 2026 ADVENTURE 2
+                    🌟 ADVENTURE {displayTargetAdventure} · {displayTargetAdventureYear}
                   </span>
                 </div>
                 <h2 className="vp-h2 text-[24px] mb-1">Review & Confirm</h2>
@@ -1197,7 +1205,7 @@ export default function RenewPage() {
                       <p className="font-black text-[15px] text-amber-900">Existing Registration Found!</p>
                     </div>
                     <p className="text-[13px] font-medium text-amber-800 leading-relaxed">
-                      A registration for <strong>{childName}</strong> was found for <strong>Adventure {displayTargetAdventure}</strong>.
+                      A registration for <strong>{childName}</strong> was found for <strong>Adventure {displayTargetAdventure} · {displayTargetAdventureYear}</strong>.
                     </p>
                     {prefillData?.existingRegistrationSubmittedAt && (
                       <p className="text-[12px] font-semibold text-amber-900">

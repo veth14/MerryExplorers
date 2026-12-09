@@ -53,6 +53,7 @@ type ParentProfile = {
   classTime: string;
   status: string;
   adventureNumber?: number | null;
+  adventureYear?: number | null;
   avatarUrl: string;
   avatarColor: string;
   initials: string;
@@ -99,6 +100,7 @@ type ParentProfile = {
     enrolledAt: string;
     status: string;
     adventureNumber?: number | null;
+    adventureYear?: number | null;
     childInfo: {
       firstName: string;
       lastName: string;
@@ -816,7 +818,7 @@ function WaiverAgreementText() {
       <p style={{ fontWeight: "800", color: "#002f76", fontSize: "14px", marginBottom: "12px" }}>MERRY EXPLORERS PLAYGROUP LEARNING CENTER<br />PARENT/GUARDIAN ACKNOWLEDGMENT &amp; AGREEMENT</p>
       <p>By registering my child with Merry Explorers Playgroup Learning Center, I confirm that I have read, understood, and agree to the following program terms and policies:</p>
       <h3>1. ADVENTURE / CYCLE</h3>
-      <p>For Merry Explorers, &quot;Adventure&quot; means &quot;Cycle.&quot; Adventure 1, Adventure 2, Adventure 3, and so on refer to the succeeding stages of the program. An Adventure is not tied to a calendar month. A child progresses to the next Adventure once the required sessions for their program have been completed, including applicable make-up sessions. Adventure dates may therefore differ between programs.</p>
+      <p>For Merry Explorers, &quot;Adventure&quot; means a program cycle. Adventure numbers restart at 1 each calendar year, with the year shown to identify each cycle. A child progresses through the required sessions for their program, including applicable make-up sessions. Adventure dates may differ between programs.</p>
       <h3>2. PROGRAMS</h3>
       <p style={{ fontWeight: "700" }}>Discovery Club — Discover Through Play</p>
       <ul>
@@ -1429,7 +1431,7 @@ export default function ParentDashboardPage() {
               </span>
               {/* Prominent Adventure Badge */}
               <span style={{ padding: "5px 14px", background: "linear-gradient(135deg,#fffbeb,#fef3c7)", color: "#92400e", borderRadius: "20px", fontSize: "13px", fontWeight: "900", border: "2px solid #fbbf24", letterSpacing: "0.2px", boxShadow: "0 2px 8px rgba(251,191,36,0.25)" }}>
-                🏕️ Adventure {sessionProgress.adventureNumber || renewalSettings.currentAdventure || 1}
+                🏕️ Adventure {sessionProgress.adventureNumber || renewalSettings.currentAdventure || 1} · {profile.adventureYear || profile.studentInfo?.adventureYear || 2026}
               </span>
               {profile.classTime && (
                 <span style={{ padding: "4px 12px", background: "#f0fdf4", color: "#15803d", borderRadius: "20px", fontSize: "12px", fontWeight: "700", border: "1px solid #bbf7d0" }}>

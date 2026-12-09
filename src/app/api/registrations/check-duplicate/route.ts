@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { findReturningFamilyMatch } from "@/lib/returning-family";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,8 @@ export async function GET(request: Request) {
     const programSetting = getProgramAdventureSetting(program, settings);
     const adventureNumber = programSetting ? getTargetRegistrationAdventureNumber(program, settings) : 2;
     const adventureStartDate = programSetting ? getRegistrationAdventureStartDate(program, settings) : null;
-    const cycleQuery: Record<string, unknown>[] = getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate);
+    const adventureYear = adventureStartDate ? Number(adventureStartDate.slice(0, 4)) : getTargetRegistrationAdventureYear(program, settings);
+    const cycleQuery: Record<string, unknown>[] = getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
 
     // Escape regex special chars
     const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

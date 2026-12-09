@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { ObjectId } from "mongodb"; // NEW
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin, requireInternalAuth } from "@/lib/auth-guard";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { BALLET, PROGRAM_SLOTS } from "@/data/landing";
 import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
 import { v2 as cloudinary } from "cloudinary";
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
         .find(query, {
           projection: {
             status: 1, program: 1, classTime: 1, submittedAt: 1,
-            adventureNumber: 1, period: 1, adventureStartDate: 1,
+            adventureNumber: 1, adventureYear: 1, period: 1, adventureStartDate: 1,
             parentInfo: 1, childInfo: 1, emergencyContact: 1,
             paymentMethod: 1, paymentType: 1, amountDue: 1, amountPaid: 1,
             balancePayments: 1,
@@ -379,19 +379,26 @@ export async function POST(request: Request) {
     }
     const adventureNumber = targetAdventureNumber
       || (adventureSetting ? getTargetRegistrationAdventureNumber(program, adventureSettings) : null);
+    const explicitTargetYear = Number(data.targetAdventureYear) || null;
+    const configuredCurrentYear = Number(adventureSetting?.currentAdventureYear) || Number(adventureSetting?.adventureStartDate?.slice(0, 4)) || 2026;
     const adventureStartDate = targetAdventureNumber && adventureSetting?.nextAdventureStart
       ? adventureSetting.nextAdventureStart
-      : (adventureSetting ? getRegistrationAdventureStartDate(program, adventureSettings) : null);
+      : targetAdventureNumber && explicitTargetYear && explicitTargetYear > configuredCurrentYear
+        ? null
+        : (adventureSetting ? getRegistrationAdventureStartDate(program, adventureSettings) : null);
+    const adventureYear = explicitTargetYear || (adventureStartDate
+      ? Number(adventureStartDate.slice(0, 4))
+      : adventureSetting ? getTargetRegistrationAdventureYear(program, adventureSettings) : null);
     const autoCloseDays = Number(adventureSetting?.registrationAutoCloseDays ?? 7);
     if (!isAdminEncoded && !isRenewal && adventureSetting?.registrationOpen !== false && adventureStartDate && autoCloseDays > 0) {
       const closesAt = new Date(`${adventureStartDate.slice(0, 10)}T00:00:00+08:00`).getTime() + autoCloseDays * 86400000;
       if (Date.now() >= closesAt) {
-        return NextResponse.json({ error: `Registration for Adventure ${adventureNumber} has closed.` }, { status: 409 });
+        return NextResponse.json({ error: `Registration for Adventure ${adventureNumber}${adventureYear ? ` · ${adventureYear}` : ""} has closed.` }, { status: 409 });
       }
     }
     const cycleQuery: Record<string, unknown>[] = adventureNumber === null
       ? []
-      : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate);
+      : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear ?? undefined);
 
     // Build slot config dynamically from PROGRAM_SLOTS + DB classSlots overrides.
     // This means changing max slots in the Programs UI is immediately enforced here too.
@@ -454,7 +461,10 @@ export async function POST(request: Request) {
         };
       const cycleConditions: Record<string, unknown>[] = [
         ...(cycleQuery.length ? cycleQuery : []),
-        ...(adventureNumber !== null ? [{ adventureNumber }, { period: `adventure-${adventureNumber}` }] : []),
+        ...(adventureNumber !== null ? [
+          { adventureNumber, ...(adventureYear ? { adventureYear } : {}) },
+          { period: adventureYear ? `adventure-${adventureYear}-${adventureNumber}` : `adventure-${adventureNumber}` },
+        ] : []),
       ];
       const existing = (!allowDuplicate) ? await db.collection("student_registrations").findOne({
         ...identityQuery,
@@ -464,7 +474,7 @@ export async function POST(request: Request) {
       if (existing) {
         const existingId = existing._id.toString();
         return NextResponse.json({
-          error: `A registration for ${childFirstForDupe} was already found for Adventure ${adventureNumber ?? 2}. (${String(existing.status).toUpperCase()}) — continue from its payment page: /register/payment/${existingId}`,
+          error: `A registration for ${childFirstForDupe} was already found for Adventure ${adventureNumber ?? 2}${adventureYear ? ` · ${adventureYear}` : ""}. (${String(existing.status).toUpperCase()}) — continue from its payment page: /register/payment/${existingId}`,
           duplicateRegistrationId: existingId,
           duplicateRegistrationSubmittedAt: existing.submittedAt || null,
           duplicateRegistrationExpired: existing.status === "expired" || Boolean(existing.reservedUntil && new Date(existing.reservedUntil).getTime() <= Date.now()),
@@ -586,7 +596,12 @@ export async function POST(request: Request) {
             return Number.isNaN(d.getTime()) ? new Date() : d;
           })()
         : null,
-      ...(adventureNumber !== null ? { adventureNumber, period: `adventure-${adventureNumber}`, adventureStartDate } : {}),
+      ...(adventureNumber !== null ? {
+        adventureNumber,
+        ...(adventureYear ? { adventureYear } : {}),
+        period: adventureYear ? `adventure-${adventureYear}-${adventureNumber}` : `adventure-${adventureNumber}`,
+        adventureStartDate,
+      } : {}),
       approvedAt: isScholar ? new Date() : null,
       approvedBy: isScholar ? "system (scholar code: A1JesusLovesMe2026)" : null,
       confirmationEmailSent: false,
@@ -687,6 +702,7 @@ export async function POST(request: Request) {
         const storedPrograms: Array<{
           programKey: string;
           currentAdventure: number;
+          currentAdventureYear?: number;
           adventureStartDate?: string | null;
           nextAdventureStart: string | null;
           totalSessions?: number | null;
@@ -711,8 +727,11 @@ export async function POST(request: Request) {
 
         const isAdvProg = !["ballet", "virtual-session"].includes(program);
         const advNum = adventureNumber ?? 2;
-        const advLabel = isAdvProg ? `Adventure ${advNum}` : readableProgramName;
-        const isNextAdventure = Boolean(matchedProg && advNum > (matchedProg.currentAdventure ?? 2));
+        const advLabel = isAdvProg ? `Adventure ${advNum}${adventureYear ? ` · ${adventureYear}` : ""}` : readableProgramName;
+        const currentAdvYear = Number(matchedProg?.currentAdventureYear) || Number(matchedProg?.adventureStartDate?.slice(0, 4)) || 2026;
+        const isNextAdventure = Boolean(matchedProg && adventureYear && (
+          adventureYear > currentAdvYear || adventureYear === currentAdvYear && advNum > (matchedProg.currentAdventure ?? 2)
+        ));
         const totalSessionsDisplay = isNextAdventure
           ? (matchedProg?.nextTotalSessions || matchedProg?.totalSessions || (PROGRAM_SLOTS as any)?.[program]?.sessions || null)
           : (matchedProg?.totalSessions || (PROGRAM_SLOTS as any)?.[program]?.sessions || null);

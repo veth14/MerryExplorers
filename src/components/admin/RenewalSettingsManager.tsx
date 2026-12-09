@@ -76,9 +76,10 @@ export const PROGRAM_CONFIG_META: Record<string, { emoji: string; color: string;
 export type ProgramRenewalEntry = {
   programKey: string;
   currentAdventure: number;            // which adventure number the program is currently in (e.g. 2)
+  currentAdventureYear: number;       // calendar year for the current adventure sequence
   adventureStartDate?: string | null;  // when current adventure started/starts (ISO or YYYY-MM-DD)
   nextAdventureStart: string | null;  // ISO date string for next adventure (e.g. Adventure 3)
-  cycleHistory?: { adventureNumber: number; startDate: string }[];
+  cycleHistory?: { adventureNumber: number; adventureYear?: number; startDate: string }[];
   registrationOpen: boolean;          // whether public registration is open (true = open, false = closed)
   registrationAutoCloseDays?: number | null; // e.g. 7 (days after adventureStartDate to auto-close)
   customClosedMessage?: string;       // optional override for closed notice
@@ -212,6 +213,7 @@ export function RenewalSettingsManager() {
           return existing ?? {
             programKey: key,
             currentAdventure: 1,
+            currentAdventureYear: 2026,
             adventureStartDate: null,
             nextAdventureStart: null,
             cycleHistory: [],
@@ -229,12 +231,17 @@ export function RenewalSettingsManager() {
         const master = merged.find(p => p.programKey === MASTER_PROGRAM);
         const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
         if (master?.nextAdventureStart && todayStr >= master.nextAdventureStart.slice(0, 10)) {
-          const nextAdvNum = (master.currentAdventure ?? 1) + 1;
+          const currentYear = master.currentAdventureYear || Number(master.adventureStartDate?.slice(0, 4)) || 2026;
+          const nextYear = Number(master.nextAdventureStart.slice(0, 4)) || currentYear;
+          const nextAdvNum = nextYear > currentYear ? 1 : (master.currentAdventure ?? 1) + 1;
           const masterNextDate = master.nextAdventureStart;
           merged.forEach((p) => {
             if (ADVENTURE_PROGRAMS.has(p.programKey)) {
+              const history = upsertAdventureCycleHistory(p.cycleHistory, p.currentAdventure, p.adventureStartDate, p.currentAdventureYear);
               p.currentAdventure = nextAdvNum;
+              p.currentAdventureYear = nextYear;
               p.adventureStartDate = p.nextAdventureStart || masterNextDate;
+              p.cycleHistory = upsertAdventureCycleHistory(history, nextAdvNum, p.adventureStartDate, nextYear);
               p.nextAdventureStart = null;
               p.registrationOpen = true;
               p.totalSessions = p.nextTotalSessions ?? p.totalSessions;
@@ -269,11 +276,12 @@ export function RenewalSettingsManager() {
       prev.map((item) => {
         if (item.programKey !== key) return item;
         const updated = { ...item, ...patch };
-        if (ADVENTURE_PROGRAMS.has(key) && (patch.adventureStartDate !== undefined || patch.currentAdventure !== undefined)) {
+        if (ADVENTURE_PROGRAMS.has(key) && (patch.adventureStartDate !== undefined || patch.currentAdventure !== undefined || patch.currentAdventureYear !== undefined)) {
           updated.cycleHistory = upsertAdventureCycleHistory(
             updated.cycleHistory,
             updated.currentAdventure,
-            updated.adventureStartDate
+            updated.adventureStartDate,
+            updated.currentAdventureYear
           );
         }
         return updated;
@@ -341,8 +349,10 @@ export function RenewalSettingsManager() {
   /** Roll all adventure programs to the next cycle: increment number, shift dates */
   const handleRollAdventure = () => {
     const master = programs.find(p => p.programKey === MASTER_PROGRAM);
-    const nextAdvNum = (master?.currentAdventure ?? 1) + 1;
     const masterNext = master?.nextAdventureStart;
+    const currentYear = master?.currentAdventureYear || Number(master?.adventureStartDate?.slice(0, 4)) || 2026;
+    const nextYear = Number(masterNext?.slice(0, 4)) || currentYear;
+    const nextAdvNum = nextYear > currentYear ? 1 : (master?.currentAdventure ?? 1) + 1;
 
     setPrograms((prev) =>
       prev.map((p) => {
@@ -351,13 +361,15 @@ export function RenewalSettingsManager() {
         const history = upsertAdventureCycleHistory(
           p.cycleHistory,
           p.currentAdventure,
-          p.adventureStartDate
+          p.adventureStartDate,
+          p.currentAdventureYear
         );
         return {
           ...p,
           currentAdventure: nextAdvNum,
+          currentAdventureYear: nextYear,
           adventureStartDate: shiftedStart, // next → current (moves to left side)
-          cycleHistory: upsertAdventureCycleHistory(history, nextAdvNum, shiftedStart),
+          cycleHistory: upsertAdventureCycleHistory(history, nextAdvNum, shiftedStart, nextYear),
           nextAdventureStart: null,                                                        // clear right side (empty)
           registrationOpen: true,
         };
@@ -562,11 +574,11 @@ export function RenewalSettingsManager() {
             <span className="text-2xl mt-0.5">🎉</span>
             <div>
               <p className="font-black text-[14px] text-emerald-950">
-                Adventure {(master?.currentAdventure ?? 1) + 1} Start Date Has Arrived!
+                Adventure {master && Number(master.nextAdventureStart?.slice(0, 4)) > (master.currentAdventureYear || Number(master.adventureStartDate?.slice(0, 4)) || 2026) ? 1 : (master?.currentAdventure ?? 1) + 1} · {master?.nextAdventureStart?.slice(0, 4)} Start Date Has Arrived!
               </p>
               <p className="text-[12.5px] font-medium text-emerald-800 leading-relaxed mt-0.5">
                 <strong>{fmtDate(master?.nextAdventureStart)}</strong> — The next adventure cycle is ready to begin.
-                Rolling will increment all adventure programs by 1, shift their start dates, and clear the &ldquo;Next Start&rdquo; fields for you to update.
+                Rolling starts the next cycle at Adventure {master && Number(master.nextAdventureStart?.slice(0, 4)) > (master.currentAdventureYear || Number(master.adventureStartDate?.slice(0, 4)) || 2026) ? 1 : (master?.currentAdventure ?? 1) + 1} · {master?.nextAdventureStart?.slice(0, 4)} for all programs, shifts their start dates, and clears the &ldquo;Next Start&rdquo; fields for you to update.
               </p>
             </div>
           </div>
@@ -576,7 +588,7 @@ export function RenewalSettingsManager() {
               onClick={() => setRollConfirm(true)}
               className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-[13px] font-black hover:bg-emerald-700 transition-all shadow-sm"
             >
-              🔄 Roll to Adventure {(master?.currentAdventure ?? 1) + 1}
+              🔄 Roll to Adventure {master && Number(master.nextAdventureStart?.slice(0, 4)) > (master.currentAdventureYear || Number(master.adventureStartDate?.slice(0, 4)) || 2026) ? 1 : (master?.currentAdventure ?? 1) + 1} · {master?.nextAdventureStart?.slice(0, 4)}
             </button>
           ) : (
             <div className="shrink-0 flex items-center gap-2">
@@ -640,7 +652,9 @@ export function RenewalSettingsManager() {
               : "Not set";
 
             const currentAdv = prog.currentAdventure ?? 2;
-            const nextAdv = currentAdv + 1;
+            const currentAdvYear = prog.currentAdventureYear || Number(prog.adventureStartDate?.slice(0, 4)) || 2026;
+            const nextAdvYear = prog.nextAdventureStart ? Number(prog.nextAdventureStart.slice(0, 4)) || currentAdvYear : currentAdvYear;
+            const nextAdv = nextAdvYear > currentAdvYear ? 1 : currentAdv + 1;
             // When nextAdventureStart is set, open registration is PRE-REGISTRATION for the NEXT adventure.
             // Use nextAdv in open-registration labels so the UI says "Adventure 3" not "Adventure 2".
             const registrationAdv = prog.nextAdventureStart ? nextAdv : currentAdv;
@@ -678,7 +692,7 @@ export function RenewalSettingsManager() {
                           {PROGRAM_SCHEDULE_CONFIGS[prog.programKey] && (
                             <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">
                               {isAdventureProg
-                                ? `Adv ${currentAdv}: ${prog.totalSessions ?? PROGRAM_SCHEDULE_CONFIGS[prog.programKey].defaultSessions}s · Adv ${nextAdv}: ${prog.nextTotalSessions ?? prog.totalSessions ?? PROGRAM_SCHEDULE_CONFIGS[prog.programKey].defaultSessions}s`
+                                ? `Adv ${currentAdv} · ${currentAdvYear}: ${prog.totalSessions ?? PROGRAM_SCHEDULE_CONFIGS[prog.programKey].defaultSessions}s · Adv ${nextAdv} · ${nextAdvYear}: ${prog.nextTotalSessions ?? prog.totalSessions ?? PROGRAM_SCHEDULE_CONFIGS[prog.programKey].defaultSessions}s`
                                 : `${prog.totalSessions ?? PROGRAM_SCHEDULE_CONFIGS[prog.programKey].defaultSessions} Sessions`} ({PROGRAM_SCHEDULE_CONFIGS[prog.programKey].scheduleLabel})
                             </span>
                           )}
@@ -753,13 +767,13 @@ export function RenewalSettingsManager() {
                       <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/50 p-3.5 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-black uppercase tracking-wider text-[#002f76] flex items-center gap-1.5">
-                            <span>🌟</span> Current Adventure (Adv {currentAdv})
+                            <span>🌟</span> Current Adventure (Adv {currentAdv} · {currentAdvYear})
                           </span>
                           <span className="text-[10px] font-bold text-slate-400">
                             Active Cycle
                           </span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                           {/* Current Adventure Number */}
                           <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 text-center">
                             <label className="text-[9.5px] font-black uppercase tracking-wider text-slate-500 block mb-1">
@@ -778,7 +792,7 @@ export function RenewalSettingsManager() {
                                 −
                               </button>
                               <span className="text-[15px] font-black text-[#002f76] px-1.5">
-                                Adv {currentAdv}
+                                Adv {currentAdv} · {currentAdvYear}
                               </span>
                               <button
                                 type="button"
@@ -794,10 +808,27 @@ export function RenewalSettingsManager() {
                             </div>
                           </div>
 
+                          {/* Current Adventure Year */}
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 space-y-1">
+                            <label className="text-[9.5px] font-black uppercase tracking-wider text-slate-500 block">
+                              Adventure Year
+                            </label>
+                            <input
+                              type="number"
+                              min={2000}
+                              max={2100}
+                              step={1}
+                              value={currentAdvYear}
+                              onChange={(e) => updateProgram(prog.programKey, { currentAdventureYear: Number(e.target.value) || 2026 })}
+                              className="w-full h-7 rounded-lg border border-slate-300 bg-slate-50 px-2 text-[11px] font-bold text-[#002f76] focus:border-[#0033a0] focus:bg-white focus:outline-none"
+                            />
+                            <p className="text-[9px] text-slate-400 font-semibold">Numbering restarts at 1 each year</p>
+                          </div>
+
                           {/* Current Adventure Start Date */}
                           <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 space-y-1">
                             <label className="text-[9.5px] font-black uppercase tracking-wider text-slate-500 block">
-                              Adv {currentAdv} Started
+                              Adv {currentAdv} · {currentAdvYear} Started
                             </label>
                             <input
                               type="date"
@@ -817,7 +848,7 @@ export function RenewalSettingsManager() {
                           {/* Current Adventure Total Sessions */}
                           <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 space-y-1 text-center">
                             <label className="text-[9.5px] font-black uppercase tracking-wider text-slate-500 block">
-                              Adv {currentAdv} Sessions
+                              Adv {currentAdv} · {currentAdvYear} Sessions
                             </label>
                             <div className="flex items-center justify-center gap-1.5">
                               <button
@@ -865,11 +896,11 @@ export function RenewalSettingsManager() {
                         </div>
                       </div>
 
-                      {/* Next Adventure (Adv {nextAdv}) */}
+                      {/* Next Adventure (Adv {nextAdv} · {nextAdvYear}) */}
                       <div className={`rounded-2xl border-2 p-3.5 space-y-2 ${prog.nextAdventureStart ? "border-indigo-100 bg-indigo-50/30" : "border-dashed border-amber-200 bg-amber-50/30"}`}>
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-black uppercase tracking-wider text-indigo-900 flex items-center gap-1.5">
-                            <span>🚀</span> Upcoming Adventure (Adv {nextAdv})
+                            <span>🚀</span> Upcoming Adventure (Adv {nextAdv} · {nextAdvYear})
                           </span>
                           <span className={`text-[10px] font-bold ${prog.nextAdventureStart ? "text-indigo-600" : "text-amber-600"}`}>
                             {prog.nextAdventureStart ? "Scheduled" : "Needs Start Date"}

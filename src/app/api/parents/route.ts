@@ -318,6 +318,8 @@ export async function GET(request: Request) {
       .findOne({ "parentInfo.email": account.email }, { sort: { submittedAt: -1 } });
 
     const resolvedAdvNum = studentRecord?.adventureNumber ?? latestReg?.adventureNumber ?? account.adventureNumber ?? null;
+    const resolvedAdvYear = studentRecord?.adventureYear ?? latestReg?.adventureYear ??
+      (Number(String(studentRecord?.adventureStartDate || latestReg?.adventureStartDate || "").slice(0, 4)) || null);
 
     const mergedChildInfo = {
       ...(account.childInfo || {}),
@@ -335,6 +337,7 @@ export async function GET(request: Request) {
           enrolledAt: studentRecord.enrolledAt,
           status: studentRecord.status,
           adventureNumber: resolvedAdvNum,
+          adventureYear: resolvedAdvYear,
           childInfo: mergedChildInfo,
           emergencyContact: studentRecord.emergencyContact || account.emergencyContact || { name: "", relationship: "", phone: "" },
         }
@@ -342,6 +345,7 @@ export async function GET(request: Request) {
           id: account._id.toString(),
           program: account.program,
           adventureNumber: resolvedAdvNum,
+          adventureYear: resolvedAdvYear,
           childInfo: mergedChildInfo,
           emergencyContact: account.emergencyContact || { name: "", relationship: "", phone: "" },
         } 
@@ -352,6 +356,7 @@ export async function GET(request: Request) {
       id: uid,
       _id: undefined,
       adventureNumber: resolvedAdvNum,
+      adventureYear: resolvedAdvYear,
       waiverSignature: account.waiverSignature || null,
       waiverSignedAt: account.waiverSignedAt ? new Date(account.waiverSignedAt).toISOString() : null,
       virtualSessionLink: account.virtualSessionLink || null,

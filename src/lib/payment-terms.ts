@@ -144,7 +144,8 @@ export function getProgramAdventureStart(
     settings: any[] | undefined | null,
     programSlug: string | undefined,
     advNum: number,
-    todayIso: string
+    todayIso: string,
+    advYear?: number
 ): string | undefined {
     if (!settings || !programSlug) return undefined;
     const key = PROGRAM_KEY_BY_SLUG[programSlug];
@@ -155,17 +156,21 @@ export function getProgramAdventureStart(
     let cur = Math.floor(Number(entry.currentAdventure)) || 1;
     let curStart = day(entry.adventureStartDate);
     let nextStart = day(entry.nextAdventureStart);
+    let curYear = Number(entry.currentAdventureYear) || Number(curStart?.slice(0, 4)) || 2026;
+    let nextYear = nextStart ? Number(nextStart.slice(0, 4)) || curYear : curYear;
 
     // The settings route rolls the cycle when the next start date arrives, but only when it is called.
     // Do the same roll here so the switch still happens on a page that stays open.
     if (nextStart && todayIso >= nextStart) {
-        cur += 1;
+        cur = nextYear > curYear ? 1 : cur + 1;
+        curYear = nextYear;
         curStart = nextStart;
         nextStart = null;
     }
 
-    if (advNum === cur && curStart) return curStart;
-    if (advNum === cur + 1 && nextStart) return nextStart;
+    const nextNum = nextYear > curYear ? 1 : cur + 1;
+    if (advNum === cur && curStart && (!advYear || advYear === curYear)) return curStart;
+    if (advNum === nextNum && nextStart && (!advYear || advYear === nextYear)) return nextStart;
     return undefined;
 }
 
@@ -203,12 +208,15 @@ export function getRegistrationAdventureStart(
     let currentNumber = Math.floor(Number(master?.currentAdventure)) || 1;
     let currentStart = day(master?.adventureStartDate);
     let nextStart = day(master?.nextAdventureStart);
+    let currentYear = Number(master?.currentAdventureYear) || Number(currentStart?.slice(0, 4)) || 2026;
+    let nextYear = nextStart ? Number(nextStart.slice(0, 4)) || currentYear : currentYear;
     if (!master) {
         currentStart = "2026-06-01";
         nextStart = "2026-11-01";
     }
     if (nextStart && todayIso >= nextStart) {
-        currentNumber += 1;
+        currentNumber = nextYear > currentYear ? 1 : currentNumber + 1;
+        currentYear = nextYear;
         currentStart = nextStart;
         nextStart = null;
     }
@@ -217,18 +225,23 @@ export function getRegistrationAdventureStart(
 
     const adventureNumber = resolveRegistrationAdventureNumber({
         adventureNumber: registration?.adventureNumber ?? registration?.adventure,
+        adventureYear: registration?.adventureYear,
+        adventureStartDate: registration?.adventureStartDate,
         period: registration?.period || registration?.renewalPeriod,
         submittedAt: registration?.submittedAt || registration?.createdAt,
     }, registration?.program, settings || [], new Date(`${todayIso}T12:00:00+08:00`));
+    const periodYear = String(registration?.period || "").match(/adventure[-_ ]?(\d{4})[-_ ]\d+/i);
+    const adventureYear = Number(registration?.adventureYear) || Number(periodYear?.[1]) || Number(day(registration?.adventureStartDate)?.slice(0, 4)) || Number(day(registration?.submittedAt || registration?.createdAt)?.slice(0, 4)) || currentYear;
 
-    const historicalStart = getAdventureStartFromHistory(registration?.program, adventureNumber, settings || []);
+    const historicalStart = getAdventureStartFromHistory(registration?.program, adventureNumber, settings || [], adventureYear);
     if (historicalStart) return historicalStart;
 
-    const ownStart = getProgramAdventureStart(settings, registration?.program, adventureNumber, todayIso);
+    const ownStart = getProgramAdventureStart(settings, registration?.program, adventureNumber, todayIso, adventureYear);
     if (ownStart) return ownStart;
-    if (adventureNumber === currentNumber) return currentStart;
-    if (adventureNumber === currentNumber + 1) return nextStart ?? addMonths(currentStart, 5);
-    if (adventureNumber < currentNumber) {
+    if (adventureYear === currentYear && adventureNumber === currentNumber) return currentStart;
+    const upcomingNumber = nextYear > currentYear ? 1 : currentNumber + 1;
+    if (adventureYear === nextYear && adventureNumber === upcomingNumber) return nextStart ?? addMonths(currentStart, 5);
+    if (adventureYear < currentYear || adventureYear === currentYear && adventureNumber < currentNumber) {
         // Prefer the start date saved on the registration itself (written at approval time)
         // over the backwards month estimate, which is only approximate.
         const stored = registration?.adventureStartDate ? String(registration.adventureStartDate).slice(0, 10) : null;

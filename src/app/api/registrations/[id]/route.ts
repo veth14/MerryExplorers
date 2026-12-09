@@ -118,6 +118,7 @@ export async function GET(
       downpaymentDeferred: Boolean(registration.downpaymentDeferred),
       downpaymentStartDate: registration.downpaymentStartDate || null,
       adventureNumber: registration.adventureNumber || null,
+      adventureYear: registration.adventureYear || null,
       childName: registration.childInfo?.firstName || null,
       ...(reservationIsExpired ? { parentEmail: String(registration.parentInfo?.email || "").trim() } : {}),
       program: registration.program,

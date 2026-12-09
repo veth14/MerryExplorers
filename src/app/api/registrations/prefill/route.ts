@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { pioneerEmailQuery } from "@/lib/pioneer-families";
 
 export const dynamic = "force-dynamic";
@@ -114,7 +114,8 @@ export async function GET(request: Request) {
     const adventureNumber = targetAdventureFromPeriod
       || (programSetting ? getTargetRegistrationAdventureNumber(currentProgram, settings) : 2);
     const adventureStartDate = programSetting ? getRegistrationAdventureStartDate(currentProgram, settings) : null;
-    const cycleQuery: Record<string, unknown>[] = getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate);
+    const adventureYear = adventureStartDate ? Number(adventureStartDate.slice(0, 4)) : getTargetRegistrationAdventureYear(currentProgram, settings);
+    const cycleQuery: Record<string, unknown>[] = getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
     const activeCurrentCycleReg = regOr.length > 0
       ? await db.collection("student_registrations").findOne({
           $or: regOr,

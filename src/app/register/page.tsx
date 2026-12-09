@@ -6,7 +6,7 @@ import Link from "next/link";
 import { m, AnimatePresence } from "framer-motion";
 import { PROGRAM_SLOTS, UNIFORM_KIT, NAV_LINKS } from "@/data/landing";
 import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
-import { getTargetRegistrationAdventureNumber } from "@/lib/adventure-cycle";
+import { getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getUpcomingAdventureNumber, getUpcomingAdventureYear } from "@/lib/adventure-cycle";
 import { isPlausiblePersonName, formatPersonName } from "@/lib/person-name-validation";
 import { SiteHeader } from "@/components/landing/site-header";
 import { DreamBanner } from "@/components/DreamBanner";
@@ -389,7 +389,9 @@ export default function RegisterPage() {
   // Program renewal settings for dynamic Adventure cycle #, dates & registration open/close status
   type ProgramSetting = {
     currentAdventure: number;
+    currentAdventureYear: number;
     registrationAdventure: number;
+    registrationAdventureYear: number;
     adventureStartDate: string | null;
     nextAdventureStart: string | null;
     registrationOpen: boolean;
@@ -414,10 +416,11 @@ export default function RegisterPage() {
     (masterProgramSetting?.nextAdventureStart
       ? (masterProgramSetting.currentAdventure ?? 2) + 1
       : masterProgramSetting?.currentAdventure ?? 2);
+  const pageAdventureYear = masterProgramSetting?.registrationAdventureYear ?? masterProgramSetting?.currentAdventureYear ?? 2026;
 
   function registrationCloseAt(setting?: ProgramSetting) {
     if (!setting) return null;
-    const startDate = setting.registrationAdventure > setting.currentAdventure
+    const startDate = setting.registrationAdventureYear > setting.currentAdventureYear || setting.registrationAdventure === setting.currentAdventure + 1
       ? setting.nextAdventureStart
       : setting.adventureStartDate;
     const closeDays = Number(setting.registrationAutoCloseDays) || 0;
@@ -465,7 +468,9 @@ export default function RegisterPage() {
           d.programs.forEach((p: any) => {
             const entry: ProgramSetting = {
               currentAdventure: p.currentAdventure ?? 2,
+              currentAdventureYear: p.currentAdventureYear || Number(p.adventureStartDate?.slice(0, 4)) || 2026,
               registrationAdventure: getTargetRegistrationAdventureNumber(p.programKey, d.programs),
+              registrationAdventureYear: getTargetRegistrationAdventureYear(p.programKey, d.programs),
               adventureStartDate: p.adventureStartDate ?? null,
               nextAdventureStart: p.nextAdventureStart ?? null,
               // Explicit false = closed; anything else (true/null/undefined) = open
@@ -855,7 +860,7 @@ export default function RegisterPage() {
               <p className="text-[12px] text-[#3d5a99] italic text-center">By registering my child with Merry Explorers Playgroup Learning Center, I confirm that I have read, understood, and agree to the following program terms and policies:</p>
               <div className="space-y-1">
                 <p className="font-extrabold text-[#0b2a82]">1. ADVENTURE / CYCLE</p>
-                <p>For Merry Explorers, &quot;Adventure&quot; means &quot;Cycle.&quot; Adventure 1, Adventure 2, Adventure 3, and so on refer to the succeeding stages of the program.</p>
+                <p>For Merry Explorers, &quot;Adventure&quot; means a program cycle. Adventure numbers restart at 1 each calendar year, and the year shown with the number identifies that cycle.</p>
               </div>
               <div className="space-y-2">
                 <p className="font-extrabold text-[#0b2a82]">2. REGISTRATION & PAYMENT</p>
@@ -906,13 +911,13 @@ export default function RegisterPage() {
         {/* Hero Title */}
         <div className="text-center flex flex-col items-center gap-2 -mb-2">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white border-2 border-[#0b2a82] shadow-[0_4px_0_#0b2a82] text-[12px] font-extrabold text-[#0b2a82] mb-1">
-            <span>🎒</span> 2026 ADVENTURE {pageAdventureNum} REGISTRATION
+            <span>🎒</span> ADVENTURE {pageAdventureNum} · {pageAdventureYear} REGISTRATION
           </div>
           <h1 className="vp-title text-[32px] sm:text-[42px]">
             Register Your Explorer
           </h1>
           <p className="vp-sub text-[15px] max-w-md">
-            Secure your child&apos;s slot for <strong>Adventure {pageAdventureNum}</strong> in just a few friendly steps!
+            Secure your child&apos;s slot for <strong>Adventure {pageAdventureNum} · {pageAdventureYear}</strong> in just a few friendly steps!
           </p>
         </div>
 
@@ -1247,7 +1252,7 @@ export default function RegisterPage() {
                       <p className="font-black text-[15px] text-amber-900">Existing Registration Found!</p>
                     </div>
                     <p className="text-[13px] font-medium text-amber-800 leading-relaxed">
-                      A registration for <strong>{duplicateChildName || childInfo.firstName || "your child"}</strong> was found for <strong>Adventure {pageAdventureNum}</strong> (possibly submitted via the renewal form or general registration).
+                      A registration for <strong>{duplicateChildName || childInfo.firstName || "your child"}</strong> was found for <strong>Adventure {pageAdventureNum} · {pageAdventureYear}</strong> (possibly submitted via the renewal form or general registration).
                     </p>
                     <p className="text-[13px] font-medium text-amber-800 leading-relaxed">
                       You do not need to register again! You can proceed directly to your payment page to upload proof of payment and confirm your slot.
@@ -1285,10 +1290,10 @@ export default function RegisterPage() {
               <m.div key="step1" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} transition={{ duration: 0.25 }}>
                 <div className="mb-3">
                   <span className="vp-tag text-[12px] font-black uppercase">
-                    🌟 2026 Adventure {pageAdventureNum}
+                    🌟 Adventure {pageAdventureNum} · {pageAdventureYear}
                   </span>
                 </div>
-                <h2 className="vp-h2 text-[24px] mb-1">Choose an Adventure {pageAdventureNum} Program</h2>
+                <h2 className="vp-h2 text-[24px] mb-1">Choose an Adventure {pageAdventureNum} · {pageAdventureYear} Program</h2>
                 <p className="vp-sub mb-4">Follow both steps to choose your child&apos;s class. You must choose a session time before continuing.</p>
                 <div className="mb-6 grid gap-2 sm:grid-cols-2" aria-label="Program selection steps">
                   <div className={`flex items-center gap-3 rounded-2xl border-2 px-4 py-3 ${selectedProgram ? "border-emerald-400 bg-emerald-50" : "border-[#0b2a82] bg-[#fff6cf]"}`}>
@@ -1343,6 +1348,7 @@ export default function RegisterPage() {
                       const isAdvProgram = !["ballet", "virtual-session", "saturday-playdate"].includes(p.id) && !["Ballet", "Virtual Tutorial", "Saturday Playdate"].includes(p.name);
                       const currentAdv = progSettings?.currentAdventure ?? 2;
                       const registrationAdv = progSettings?.registrationAdventure ?? currentAdv;
+                      const registrationAdvYear = progSettings?.registrationAdventureYear ?? progSettings?.currentAdventureYear ?? pageAdventureYear;
                       const startDateStr = progSettings?.nextAdventureStart
                         ? new Date(progSettings.nextAdventureStart).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                         : null;
@@ -1419,7 +1425,7 @@ export default function RegisterPage() {
                       // When closed: show currentAdv as "in session" and registrationAdv as the upcoming target.
                       // When open: show registrationAdv as what families are registering for.
                       const advNumber = isClosed ? currentAdv : registrationAdv;
-                      const nextAdvNumber = isClosed ? registrationAdv : registrationAdv + 1;
+                      const nextAdvNumber = isClosed ? registrationAdv : (progSettings?.nextAdventureStart && Number(progSettings.nextAdventureStart.slice(0, 4)) > registrationAdvYear ? 1 : registrationAdv + 1);
 
                       // Date-aware session status: check if currentAdv start date has already passed
                       const todayManila = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -1442,7 +1448,7 @@ export default function RegisterPage() {
                                   </span>
                                   {isAdvProgram ? (
                                     <span className="rounded-full bg-slate-200/80 border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                                      Adventure {advNumber} {currentAdvIsInSession ? "in Session" : "Starting Soon"}
+                                      Adventure {advNumber} · {isClosed ? progSettings?.currentAdventureYear ?? pageAdventureYear : registrationAdvYear} {currentAdvIsInSession ? "in Session" : "Starting Soon"}
                                     </span>
                                   ) : (
                                     <span className="rounded-full bg-slate-200/80 border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-700">
@@ -1470,7 +1476,7 @@ export default function RegisterPage() {
                                 </p>
                                 <p className="text-[12px] font-medium text-slate-600 leading-snug">
                                   {isAdvProgram ? (
-                                    <>Online registration for Adventure {advNumber} has closed. Please wait for the next <strong>Adventure {nextAdvNumber}</strong>{startDateStr ? ` starting on ${startDateStr}` : ""}!</>
+                                    <>Online registration for Adventure {advNumber} · {progSettings?.currentAdventureYear ?? pageAdventureYear} has closed. Please wait for the next <strong>Adventure {nextAdvNumber} · {registrationAdvYear}</strong>{startDateStr ? ` starting on ${startDateStr}` : ""}!</>
                                   ) : (
                                     <>Online registration for the current batch has closed.{startDateStr ? ` Please wait for the next schedule starting on ${startDateStr}!` : " Please check back soon or inquire for upcoming dates!"}</>
                                   )}
@@ -1886,7 +1892,7 @@ export default function RegisterPage() {
               <m.div key="step3" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -14 }} transition={{ duration: 0.25 }}>
                 <div className="mb-3">
                   <span className="vp-tag text-[12px] font-black uppercase">
-                    🌟 2026 ADVENTURE {pageAdventureNum}
+                    🌟 ADVENTURE {pageAdventureNum} · {pageAdventureYear}
                   </span>
                 </div>
                 <h2 className="vp-h2 text-[24px] mb-1">Review & Confirm</h2>
@@ -1980,7 +1986,7 @@ export default function RegisterPage() {
                       <p className="font-black text-[15px] text-amber-900">Existing Registration Found!</p>
                     </div>
                     <p className="text-[13px] font-medium text-amber-800 leading-relaxed">
-                      A registration for <strong>{duplicateChildName || "your child"}</strong> was found for <strong>Adventure {pageAdventureNum}</strong> — possibly submitted via the renewal form.
+                      A registration for <strong>{duplicateChildName || "your child"}</strong> was found for <strong>Adventure {pageAdventureNum} · {pageAdventureYear}</strong> — possibly submitted via the renewal form.
                     </p>
                     <p className="text-[13px] font-medium text-amber-800 leading-relaxed">
                       You <strong>do not need to register again</strong>. Click below to go directly to your existing registration&apos;s payment page to upload your proof of payment and confirm your slot.

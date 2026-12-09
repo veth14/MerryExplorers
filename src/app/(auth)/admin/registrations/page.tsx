@@ -20,6 +20,7 @@ interface Registration {
   program: string;
   classTime: string;
   adventureNumber?: number | null;
+  adventureYear?: number | null;
   period?: string;
   adventureStartDate?: string | null;
   parentInfo: { name: string; email: string; phone: string; relationship: string; facebook?: string };
@@ -128,13 +129,51 @@ function isTestRegistration(r: Registration): boolean {
 function getAdventureNumber(registration: Pick<Registration, "adventureNumber" | "period">): number | null {
   const number = Number(registration.adventureNumber);
   if (Number.isInteger(number) && number > 0) return number;
-  const match = registration.period?.match(/adventure[-_ ]?(\d+)/i);
+  const match = registration.period?.match(/adventure[-_ ]?(?:\d{4}[-_ ])?(\d+)/i);
   return match ? Number(match[1]) : null;
 }
 
-function adventureLabel(registration: Pick<Registration, "adventureNumber" | "period">): string {
+function getAdventureYear(registration: Pick<Registration, "adventureYear" | "adventureStartDate" | "submittedAt" | "period">): number | null {
+  const explicit = Number(registration.adventureYear);
+  if (Number.isInteger(explicit) && explicit >= 2000) return explicit;
+  const periodYear = registration.period?.match(/adventure[-_ ]?(\d{4})[-_ ]\d+/i);
+  if (periodYear) return Number(periodYear[1]);
+  const startYear = Number(registration.adventureStartDate?.slice(0, 4));
+  if (startYear >= 2000) return startYear;
+  const submittedYear = Number(registration.submittedAt?.slice(0, 4));
+  return submittedYear >= 2000 ? submittedYear : null;
+}
+
+function adventureKey(registration: Registration): string {
   const number = getAdventureNumber(registration);
-  return number ? `Adventure ${number}` : "Cycle not tagged";
+  if (!number) return "unassigned";
+  const year = getAdventureYear(registration);
+  return year ? `${year}-${number}` : String(number);
+}
+
+function adventureFilterNumber(filter: string): number | null {
+  if (filter === "all" || filter === "unassigned") return null;
+  const match = filter.match(/(?:\d{4}-)?(\d+)$/);
+  return match ? Number(match[1]) : null;
+}
+
+function adventureKeyLabel(key: string): string {
+  const [year, number] = key.split("-").map(Number);
+  return Number.isInteger(year) && year >= 2000 && Number.isInteger(number)
+    ? `Adventure ${number} · ${year}`
+    : `Adventure ${key}`;
+}
+
+function matchesAdventureFilter(registration: Registration, filter: string): boolean {
+  if (filter === "all") return true;
+  if (filter === "unassigned") return getAdventureNumber(registration) === null;
+  return adventureKey(registration) === filter;
+}
+
+function adventureLabel(registration: Pick<Registration, "adventureNumber" | "adventureYear" | "adventureStartDate" | "submittedAt" | "period">): string {
+  const number = getAdventureNumber(registration);
+  const year = getAdventureYear(registration);
+  return number ? `Adventure ${number}${year ? ` · ${year}` : ""}` : "Cycle not tagged";
 }
 
 function formatAdventureDate(value?: string | null): string | null {
@@ -171,6 +210,9 @@ function getRegistrationTimeline(registration: Registration, registrations: Regi
       return Boolean((parentEmail && candidateEmail === parentEmail) || (parentPhone && candidatePhone === parentPhone));
     })
     .sort((left, right) => {
+      const leftYear = getAdventureYear(left) ?? 0;
+      const rightYear = getAdventureYear(right) ?? 0;
+      if (leftYear !== rightYear) return leftYear - rightYear;
       const leftAdventure = getAdventureNumber(left) ?? Number.MAX_SAFE_INTEGER;
       const rightAdventure = getAdventureNumber(right) ?? Number.MAX_SAFE_INTEGER;
       if (leftAdventure !== rightAdventure) return leftAdventure - rightAdventure;
@@ -1815,7 +1857,7 @@ export default function AdminRegistrationsPage() {
 
       for (const registration of reportRegistrations) {
         const number = getAdventureNumber(registration);
-        const key = number === null ? "unassigned" : String(number);
+        const key = adventureKey(registration);
         if (adventureFilter !== "all" && key !== adventureFilter) continue;
         adventureGroups.set(key, [...(adventureGroups.get(key) || []), registration]);
       }
@@ -1823,11 +1865,13 @@ export default function AdminRegistrationsPage() {
       const orderedGroups = [...adventureGroups.entries()].sort(([left], [right]) => {
         if (left === "unassigned") return 1;
         if (right === "unassigned") return -1;
-        return Number(left) - Number(right);
+        const [leftYear, leftNum] = left.split("-").map(Number);
+        const [rightYear, rightNum] = right.split("-").map(Number);
+        return (leftYear || 0) - (rightYear || 0) || (leftNum || leftYear) - (rightNum || rightYear);
       });
       const reportSections = orderedGroups.map(([key, groupRegistrations]) => {
-        const adventureNumber = key === "unassigned" ? null : Number(key);
-        const title = adventureNumber === null ? "Cycle not tagged" : `Adventure ${adventureNumber}`;
+        const adventureNumber = getAdventureNumber(groupRegistrations[0]);
+        const title = adventureNumber === null ? "Cycle not tagged" : adventureLabel(groupRegistrations[0]);
         const adventureStartDate = groupRegistrations.find((registration) => registration.adventureStartDate)?.adventureStartDate;
         const unpaidHolds = groupRegistrations.filter((registration) =>
           (registration.status === "reserved" || registration.status === "pending") &&
@@ -1906,9 +1950,9 @@ export default function AdminRegistrationsPage() {
 
       const reportTitle = adventureFilter === "all"
         ? "Adventure Registration Summary"
-        : adventureFilter === "unassigned" ? "Untagged Registration Summary" : `Adventure ${adventureFilter} Registration Summary`;
+        : adventureFilter === "unassigned" ? "Untagged Registration Summary" : `${adventureKeyLabel(adventureFilter)} Registration Summary`;
       const selectedAdventureStartDate = adventureFilter !== "all" && adventureFilter !== "unassigned"
-        ? reportRegistrations.find((registration) => getAdventureNumber(registration) === Number(adventureFilter))?.adventureStartDate
+        ? reportRegistrations.find((registration) => adventureKey(registration) === adventureFilter)?.adventureStartDate
         : undefined;
       const reportSubtitle = [
         `Prepared ${new Date().toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" })}`,
@@ -1934,7 +1978,7 @@ export default function AdminRegistrationsPage() {
 
       for (const registration of reportRegistrations) {
         const number = getAdventureNumber(registration);
-        const key = number === null ? "unassigned" : String(number);
+        const key = adventureKey(registration);
         if (adventureFilter !== "all" && key !== adventureFilter) continue;
         adventureGroups.set(key, [...(adventureGroups.get(key) || []), registration]);
       }
@@ -1980,7 +2024,7 @@ export default function AdminRegistrationsPage() {
       };
 
       for (const [key, groupRegistrations] of orderedGroups) {
-        const adventureName = key === "unassigned" ? "Cycle not tagged" : `Adventure ${key}`;
+        const adventureName = key === "unassigned" ? "Cycle not tagged" : adventureLabel(groupRegistrations[0]);
         const startDate = groupRegistrations.find((registration) => registration.adventureStartDate)?.adventureStartDate;
         const unpaidHolds = groupRegistrations.filter((registration) =>
           (registration.status === "reserved" || registration.status === "pending") &&
@@ -2091,7 +2135,7 @@ export default function AdminRegistrationsPage() {
       addSheet("Expired Reservations", expiredRows);
       const adventureFileName = adventureFilter === "all"
         ? "All_Adventures"
-        : adventureFilter === "unassigned" ? "Untagged_Registrations" : `Adventure_${adventureFilter}`;
+        : adventureFilter === "unassigned" ? "Untagged_Registrations" : `Adventure_${adventureFilter.replace("-", "_")}`;
       const base64 = XLSX.write(workbook, { bookType: "xlsx", type: "base64" });
       return { base64, fileName: `Merry_Explorers_${adventureFileName}_Summary.xlsx` };
   }
@@ -2364,19 +2408,16 @@ export default function AdminRegistrationsPage() {
     }
   }
 
-  const adventureGroups = [...new Set(registrations.map((registration) => {
-    const number = getAdventureNumber(registration);
-    return number ? String(number) : "unassigned";
-  }))].sort((left, right) => {
+  const adventureGroups = [...new Set(registrations.map(adventureKey))].sort((left, right) => {
     if (left === "unassigned") return 1;
     if (right === "unassigned") return -1;
-    return Number(left) - Number(right);
+    const [leftYear, leftNum] = left.split("-").map(Number);
+    const [rightYear, rightNum] = right.split("-").map(Number);
+    return (leftYear || 0) - (rightYear || 0) || (leftNum || leftYear) - (rightNum || rightYear);
   });
 
   const registrationsForAdventure = registrations.filter((registration) => {
-    const adventureNumber = getAdventureNumber(registration);
-    return adventureFilter === "all" ||
-      (adventureFilter === "unassigned" ? adventureNumber === null : adventureNumber === Number(adventureFilter));
+    return matchesAdventureFilter(registration, adventureFilter);
   });
 
   const counts = {
@@ -2425,9 +2466,7 @@ export default function AdminRegistrationsPage() {
     }
 
     const matchProgram = programFilter === "all" || r.program === programFilter;
-    const adventureNumber = getAdventureNumber(r);
-    const matchAdventure = adventureFilter === "all" ||
-      (adventureFilter === "unassigned" ? adventureNumber === null : adventureNumber === Number(adventureFilter));
+    const matchAdventure = matchesAdventureFilter(r, adventureFilter);
     const matchSearch = !q ||
       `${r.childInfo.firstName} ${r.childInfo.lastName}`.toLowerCase().includes(q) ||
       r.parentInfo.name.toLowerCase().includes(q) ||
@@ -2542,7 +2581,7 @@ export default function AdminRegistrationsPage() {
                         ? "Generate All Adventures Summary"
                         : adventureFilter === "unassigned"
                           ? "Generate Untagged Cycle Summary"
-                          : `Generate Adventure ${adventureFilter} Summary`}
+                          : `Generate ${adventureKeyLabel(adventureFilter)} Summary`}
                   </button>
                   <button
                     type="button"
@@ -2561,7 +2600,7 @@ export default function AdminRegistrationsPage() {
                     key,
                     label: key === "unassigned"
                       ? `Cycle not tagged (${registrations.filter((registration) => getAdventureNumber(registration) === null).length})`
-                      : `Adventure ${key} (${registrations.filter((registration) => getAdventureNumber(registration) === Number(key)).length})`,
+                      : `${adventureKeyLabel(key)} (${registrations.filter((registration) => adventureKey(registration) === key).length})`,
                   })),
                 ].map((group) => (
                   <button
@@ -2993,7 +3032,7 @@ export default function AdminRegistrationsPage() {
                 onPageSizeChange={setRegistrationPageSize}
                 itemLabel="registrations"
                 ariaLabel="Student registration pages"
-                context={adventureFilter === "all" ? "all Adventures" : adventureFilter === "unassigned" ? "untagged cycles" : `Adventure ${adventureFilter}`}
+                context={adventureFilter === "all" ? "all Adventures" : adventureFilter === "unassigned" ? "untagged cycles" : adventureKeyLabel(adventureFilter)}
               />
             </div>
           )
@@ -3009,7 +3048,7 @@ export default function AdminRegistrationsPage() {
             setToast(msg);
             fetchRegistrations();
           }}
-          currentAdventure={adventureFilter !== "all" && adventureFilter !== "unassigned" ? Number(adventureFilter) : null}
+          currentAdventure={adventureFilterNumber(adventureFilter)}
         />
       )}
 

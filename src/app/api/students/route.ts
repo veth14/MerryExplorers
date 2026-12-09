@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin } from "@/lib/auth-guard";
 import { ObjectId } from "mongodb";
-import { getAdventureCycleTimeline, getProgramAdventureSetting, getRegistrationAdventureNumber } from "@/lib/adventure-cycle";
+import { getAdventureCycleTimeline, getProgramAdventureSetting, getRegistrationAdventureNumber, getRegistrationAdventureYear } from "@/lib/adventure-cycle";
 import { getPublicAppOrigin, syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
 
 export const dynamic = "force-dynamic";
@@ -85,13 +85,16 @@ export async function GET(request: Request) {
             submittedAt: registration?.submittedAt || s.enrolledAt,
           }, s.program, adventureSettings)
         : rawAdvNum ?? null;
+      const adventureYear = getProgramAdventureSetting(s.program, adventureSettings)
+        ? getRegistrationAdventureYear({ adventureYear: registration?.adventureYear ?? s.adventureYear, adventureStartDate: s.adventureStartDate || registration?.adventureStartDate, period: registration?.period ?? s.period, submittedAt: registration?.submittedAt || s.enrolledAt }, s.program, adventureSettings)
+        : s.adventureYear ?? null;
       
       const timeline = getProgramAdventureSetting(s.program, adventureSettings)
         ? getAdventureCycleTimeline(s.program, adventureSettings)
         : null;
 
       // Key includes adventure number so Adv 1 and Adv 2 registrations are NOT collapsed together
-      const childKey = `${normalizeIdentity(s.childInfo?.firstName)} ${normalizeIdentity(s.childInfo?.lastName)}|${normalizeIdentity(s.parentInfo?.email)}|adv${adventureNumber ?? 0}`;
+      const childKey = `${normalizeIdentity(s.childInfo?.firstName)} ${normalizeIdentity(s.childInfo?.lastName)}|${normalizeIdentity(s.parentInfo?.email)}|${adventureYear ?? 0}-adv${adventureNumber ?? 0}`;
       studentKeys.add(childKey);
 
       const parentEmailClean = (s.parentInfo?.email || "").toLowerCase().trim();
@@ -104,6 +107,7 @@ export async function GET(request: Request) {
       return {
         ...s,
         adventureNumber,
+        adventureYear,
         adventureStartDate: s.adventureStartDate || registration?.adventureStartDate || null,
         activeAdventureNumber: timeline?.activeAdventureNumber ?? null,
         upcomingAdventureNumber: timeline?.upcomingAdventureNumber ?? null,
@@ -141,7 +145,10 @@ export async function GET(request: Request) {
             submittedAt: r.submittedAt,
           }, r.program, adventureSettings)
         : r.adventureNumber ?? null;
-      const childKeyForReg = `${normalizeIdentity(r.childInfo?.firstName)} ${normalizeIdentity(r.childInfo?.lastName)}|${normalizeIdentity(r.parentInfo?.email)}|adv${regAdventureNumber ?? 0}`;
+      const regAdventureYear = getProgramAdventureSetting(r.program, adventureSettings)
+        ? getRegistrationAdventureYear({ adventureYear: r.adventureYear, adventureStartDate: r.adventureStartDate, period: r.period, submittedAt: r.submittedAt }, r.program, adventureSettings)
+        : r.adventureYear ?? null;
+      const childKeyForReg = `${normalizeIdentity(r.childInfo?.firstName)} ${normalizeIdentity(r.childInfo?.lastName)}|${normalizeIdentity(r.parentInfo?.email)}|${regAdventureYear ?? 0}-adv${regAdventureNumber ?? 0}`;
       const alreadyIncluded = studentKeys.has(childKeyForReg) || formattedStudents.some((s: any) => s.registrationId === r._id.toString());
 
       if (!alreadyIncluded && (!program || program === "all" || r.program === program)) {
@@ -167,6 +174,8 @@ export async function GET(request: Request) {
           adventureNumber: getProgramAdventureSetting(r.program, adventureSettings)
             ? getRegistrationAdventureNumber({
                 adventureNumber: r.adventureNumber,
+                adventureYear: r.adventureYear,
+                adventureStartDate: r.adventureStartDate,
                 period: r.period,
                 submittedAt: r.submittedAt,
               }, r.program, adventureSettings)
@@ -175,6 +184,7 @@ export async function GET(request: Request) {
                 r.period?.includes('adventure-1') ? 1 :
                 null
               )),
+          adventureYear: regAdventureYear,
           adventureStartDate: r.adventureStartDate ?? null,
           activeAdventureNumber: timeline?.activeAdventureNumber ?? null,
           upcomingAdventureNumber: timeline?.upcomingAdventureNumber ?? null,
@@ -223,6 +233,7 @@ export async function GET(request: Request) {
         program: s.program,
         programName: s.programName,
         adventureNumber: s.adventureNumber,
+        adventureYear: s.adventureYear,
         status: s.status,
       };
 
@@ -307,6 +318,7 @@ export async function PUT(request: Request) {
       classTime,
       schedule,
       adventureNumber,
+      adventureYear,
       status,
       notes,
     } = body;
@@ -365,6 +377,7 @@ export async function PUT(request: Request) {
     if (classTime !== undefined) updateFields.classTime = classTime;
     if (schedule !== undefined) updateFields.schedule = schedule;
     if (adventureNumber !== undefined) updateFields.adventureNumber = adventureNumber ? Number(adventureNumber) : null;
+    if (adventureYear !== undefined) updateFields.adventureYear = adventureYear ? Number(adventureYear) : null;
     if (status !== undefined) updateFields.status = status;
     if (notes !== undefined) updateFields.notes = notes;
     updateFields.updatedAt = new Date();
