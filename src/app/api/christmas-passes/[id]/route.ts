@@ -275,10 +275,48 @@ export async function PATCH(
         return NextResponse.json({ error: "Missing attendeeId" }, { status: 400 });
       }
       if (!checkedIn) {
-        return NextResponse.json(
-          { error: "Tickets can only be scanned once. Checked-in passes cannot be reset or re-enabled." },
-          { status: 409 }
+        const updateRes = await db.collection("event_passes").updateOne(
+          {
+            _id: new ObjectId(id),
+            status: "verified",
+            attendees: {
+              $elemMatch: {
+                id: attendeeId,
+                checkedIn: true,
+              },
+            },
+          },
+          {
+            $set: {
+              "attendees.$.checkedIn": false,
+              "attendees.$.checkedInAt": null,
+              "attendees.$.checkedInBy": null,
+              updatedAt: now,
+            },
+          }
         );
+
+        const att = order.attendees.find((a) => a.id === attendeeId);
+        if (!updateRes.matchedCount) {
+          return NextResponse.json(
+            { error: att ? `${att.fullName} is not currently checked in.` : "Attendee not found in this order" },
+            { status: att ? 409 : 404 }
+          );
+        }
+
+        await db.collection("audit_log").insertOne({
+          actorUid,
+          actorName,
+          actorRole: auth.user.role || "admin",
+          action: "RESET_CHECKIN_EVENT_PASS",
+          category: "event_passes",
+          targetId: id,
+          targetTitle: att?.ticketNumber || order.orderCode,
+          details: `Check-in reversed for ${att?.fullName || "Attendee"} (${att?.ticketNumber || order.orderCode}); pass is ready to scan again.`,
+          createdAt: now,
+        });
+
+        return NextResponse.json({ success: true, checkedIn: false });
       }
 
       const updateRes = await db.collection("event_passes").updateOne(

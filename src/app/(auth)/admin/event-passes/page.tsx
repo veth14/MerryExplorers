@@ -956,13 +956,30 @@ export default function AdminEventPassesPage() {
 
                       {selectedOrder.status === "verified" &&
                         (att.checkedIn ? (
-                          <div className="rounded-xl px-3.5 py-1.5 text-[11.5px] font-black border bg-emerald-600 text-white border-emerald-700 text-right">
-                            <span>🔒 Checked In (Used)</span>
-                            {att.checkedInAt && (
-                              <p className="text-[10px] font-bold text-emerald-100 leading-tight mt-0.5">
-                                {fmtDateTime(att.checkedInAt)}
-                              </p>
-                            )}
+                          <div className="flex flex-col items-end gap-1.5">
+                            <div className="rounded-xl px-3.5 py-1.5 text-[11.5px] font-black border bg-emerald-600 text-white border-emerald-700 text-right">
+                              <span>🔒 Checked In (Used)</span>
+                              {att.checkedInAt && (
+                                <p className="text-[10px] font-bold text-emerald-100 leading-tight mt-0.5">
+                                  {fmtDateTime(att.checkedInAt)}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                if (!window.confirm(`Undo ${att.fullName}'s check-in? Their ticket will be ready to scan again.`)) return;
+                                runPatchAction(
+                                  selectedOrder.id!,
+                                  { action: "toggle_checkin", attendeeId: att.id, checkedIn: false },
+                                  () => `↩️ ${att.fullName}'s check-in was undone; the ticket can be scanned again.`
+                                );
+                              }}
+                              className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                            >
+                              Undo check-in
+                            </button>
                           </div>
                         ) : (
                           <button
