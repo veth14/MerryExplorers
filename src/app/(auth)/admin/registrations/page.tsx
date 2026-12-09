@@ -11,6 +11,7 @@ import { PROGRAM_SLOTS, UNIFORM_KIT } from "@/data/landing";
 import { QuickEncodeModal } from "@/components/admin/QuickEncodeModal";
 import { ManualRegistrationModal } from "@/components/admin/ManualRegistrationModal";
 import { UploadReceiptModal } from "@/components/admin/UploadReceiptModal";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 type Status = "pending" | "approved" | "active" | "rejected" | "early-bird" | "expired" | "reserved" | "voided";
 
@@ -1080,11 +1081,10 @@ function DetailModal({
                 <div className="space-y-3">
                   <p className="text-[13px] font-bold text-[#334155]">Set payment deadline <span className="font-normal text-[#94a3b8]">(optional)</span></p>
                   <p className="text-[12px] text-[#64748b]">The slot will be secured. You can open the payment portal any time before this date.</p>
-                  <input
-                    type="date"
+                  <DatePickerField
                     className="w-full rounded-2xl bg-[#f8fafc] border-2 border-slate-200 px-4 py-3 text-[13px] font-medium text-[#334155] focus:outline-none focus:border-orange-400 focus:bg-white transition-all"
                     value={earlyBirdDeadline}
-                    onChange={e => setEarlyBirdDeadline(e.target.value)}
+                    onChange={setEarlyBirdDeadline}
                     min={new Date().toISOString().split("T")[0]}
                   />
                   <div className="flex gap-3">

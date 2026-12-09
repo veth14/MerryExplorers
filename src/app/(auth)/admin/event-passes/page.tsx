@@ -8,6 +8,7 @@ import { TicketQrScannerModal } from "@/components/admin/TicketQrScannerModal";
 import { useAuth } from "@/lib/auth-context";
 import { swrFetcher, SWR_ADMIN_CONFIG } from "@/lib/swr-fetcher";
 import { readReceipt } from "@/lib/receipt-ocr";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 import type { ChristmasPassOrder } from "@/lib/event-passes";
 
 type EnrolledFamilyOption = {
@@ -2035,10 +2036,9 @@ function SettingsModal({
               <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#64748b] mb-1">
                 Selling Start Date
               </label>
-              <input
-                type="date"
+              <DatePickerField
                 value={saleStartDate}
-                onChange={(e) => setSaleStartDate(e.target.value)}
+                onChange={setSaleStartDate}
                 className="w-full rounded-xl border border-[#cbd5e1] px-3 py-2 font-bold text-[#002f76]"
               />
             </div>

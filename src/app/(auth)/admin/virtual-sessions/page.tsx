@@ -5,6 +5,7 @@ import { m, AnimatePresence } from "framer-motion";
 import { AppShell } from "@/components/app-shell";
 // One shared rule set for the balance, so admin and parent always show the same numbers.
 import { getSessionBalance } from "@/lib/session-balance";
+import { CustomDateTimePicker } from "@/components/ui/custom-datetime-picker";
 
 function getInitials(name: string) {
   return name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase();
@@ -814,11 +815,10 @@ export default function AdminVirtualSessionsPage() {
                         </div>
                         <div>
                           <label style={{ display: "block", fontSize: "11px", fontWeight: "700", color: "#64748b", marginBottom: "5px", textTransform: "uppercase", letterSpacing: "0.5px" }}>Session Time (Optional)</label>
-                          <input
-                            type="datetime-local"
-                            value={newTime}
-                            onChange={e => setNewTime(e.target.value)}
-                            style={{ width: "100%", padding: "10px 14px", borderRadius: "12px", border: "2px solid #bfdbfe", fontSize: "13px", outline: "none", boxSizing: "border-box", fontFamily: "inherit" }}
+                          <CustomDateTimePicker
+                            selectedDateTime={newTime}
+                            onChange={setNewTime}
+                            triggerClassName="flex min-h-11 w-full items-center justify-between gap-2.5 rounded-xl border-2 border-[#bfdbfe] bg-white px-3.5 py-2.5 text-left text-[13px] font-semibold text-slate-700 transition-colors hover:border-[#0050d5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-200"
                           />
                         </div>
                         <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: "600", color: "#475569", cursor: "pointer", padding: "10px 14px", background: "#f8faff", borderRadius: "10px", border: "1px solid #e2e8f0" }}>

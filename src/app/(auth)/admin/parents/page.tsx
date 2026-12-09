@@ -7,6 +7,7 @@ import { TablePagination } from "@/components/ui/table-pagination";
 import { uploadAvatar } from "@/lib/supabase";
 import { cachedFetch, invalidateCache } from "@/lib/cache";
 import { useAuth } from "@/lib/auth-context";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 // ─── Programs ─────────────────────────────────────────────────────────────────
 type ClassTime = { label: string; range: string };
@@ -1164,13 +1165,12 @@ function RenewalSettingsPanel() {
                       <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#5a6e8c]">
                         🚀 Next Adventure Start
                       </label>
-                      <input
-                        type="date"
+                      <DatePickerField
                         className={INPUT_CLS}
                         value={prog.nextAdventureStart ? prog.nextAdventureStart.slice(0, 10) : ""}
-                        onChange={(e) =>
+                        onChange={(date) =>
                           updateProgram(prog.programKey, {
-                            nextAdventureStart: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                            nextAdventureStart: date ? `${date}T00:00:00.000Z` : null,
                           })
                         }
                       />

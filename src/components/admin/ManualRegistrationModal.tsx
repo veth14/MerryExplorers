@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PROGRAM_SLOTS } from "@/data/landing";
 import { WELCOME_KIT_PRICE } from "@/lib/payment-terms";
 import { readReceipt, type ReceiptData, type ReceiptMethod } from "@/lib/receipt-ocr";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 interface ManualRegistrationModalProps {
   isOpen: boolean;
@@ -897,11 +898,10 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
                 <label className={labelClass}>
                   Date of birth <span className="text-rose-600">*</span>
                 </label>
-                <input
-                  type="date"
+                <DatePickerField
                   value={dateOfBirth}
-                  onChange={(e) => {
-                    setDateOfBirth(e.target.value);
+                  onChange={(date) => {
+                    setDateOfBirth(date);
                     clearFieldError("dateOfBirth");
                   }}
                   className={inputCls("dateOfBirth")}
@@ -1592,12 +1592,11 @@ export function ManualRegistrationModal({ isOpen, onClose, onSuccess }: ManualRe
                         <label className={labelClass}>
                           Date paid <span className="text-rose-600">*</span>
                         </label>
-                        <input
-                          type="date"
+                        <DatePickerField
                           value={paymentDate}
-                          onChange={(e) => {
+                          onChange={(date) => {
                             touchedPaymentFieldsRef.current.date = true;
-                            setPaymentDate(e.target.value);
+                            setPaymentDate(date);
                             clearFieldError("paymentDate");
                           }}
                           className={inputCls("paymentDate")}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 interface StudentEditModalProps {
   isOpen: boolean;
@@ -364,11 +365,10 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
                 </div>
                 <div>
                   <label className="edit-label">Date of Birth</label>
-                  <input
-                    type="date"
+                  <DatePickerField
                     className="edit-input"
                     value={childInfo.dateOfBirth}
-                    onChange={(e) => setChildInfo({ ...childInfo, dateOfBirth: e.target.value })}
+                    onChange={(date) => setChildInfo({ ...childInfo, dateOfBirth: date })}
                   />
                 </div>
                 <div>

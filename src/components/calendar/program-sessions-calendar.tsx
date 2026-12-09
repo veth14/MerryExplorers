@@ -9,6 +9,7 @@ import {
   formatFriendlyDate,
   PROGRAM_SCHEDULE_CONFIGS,
 } from "@/lib/program-sessions";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 interface ProgramSessionsCalendarProps {
   schedules?: ProgramScheduleResult[];
@@ -1157,12 +1158,11 @@ export function ProgramSessionsCalendar({
               <label className="block text-[11px] font-black uppercase tracking-wider text-slate-600">
                 Target Date
               </label>
-              <input
-                type="date"
+              <DatePickerField
                 value={rescheduleModal.targetDateStr}
-                onChange={(e) =>
+                onChange={(date) =>
                   setRescheduleModal((prev) =>
-                    prev ? { ...prev, targetDateStr: e.target.value } : null
+                    prev ? { ...prev, targetDateStr: date } : null
                   )
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-[13px] font-bold text-[#002f76] focus:outline-none focus:ring-2 focus:ring-[#0033a0]/30"

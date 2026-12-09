@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Fredoka } from "next/font/google";
 import { getSessionBalance } from "@/lib/session-balance";
 import { parseReference } from "@/lib/receipt-ocr";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 const fredoka = Fredoka({ subsets: ["latin"], weight: ["400", "500", "600", "700"] });
 
@@ -773,7 +774,7 @@ export default function VirtualDashboard(p: Props) {
                     <h3 className="vp-h3">About your child</h3>
                     <div className="vp-grid">
                         <Field label="Nickname" id="pf-nick"><input id="pf-nick" className="vp-input plain" disabled={!editing} value={form.nickname} onChange={setF("nickname")} /></Field>
-                        <Field label="Date of birth" id="pf-dob"><input id="pf-dob" type="date" className="vp-input plain" disabled={!editing} value={form.dateOfBirth} onChange={setF("dateOfBirth")} /></Field>
+                        <Field label="Date of birth" id="pf-dob"><DatePickerField className="vp-input plain" disabled={!editing} value={form.dateOfBirth} onChange={date => setForm({ ...form, dateOfBirth: date })} ariaLabel="Date of birth" /></Field>
                         <Field label="Gender" id="pf-gen">
                             <select id="pf-gen" className="vp-input plain" disabled={!editing} value={form.gender} onChange={setF("gender")}>
                                 <option value="">Select…</option><option>Male</option><option>Female</option><option>Other</option>

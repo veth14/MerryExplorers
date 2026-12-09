@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Teacher } from "@/data/teachers";
 import { ASSIGNED_PROGRAMS } from "@/data/users";
 import { Modal } from "@/components/ui/modal";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 type TeacherCardProps = {
   teacher: Teacher;
@@ -236,19 +237,17 @@ export function TeacherCard({ teacher }: TeacherCardProps) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[13px] font-extrabold text-[#002f76] mb-1.5">Start Date</label>
-              <input
-                type="date"
+              <DatePickerField
                 value={leaveStartDate}
-                onChange={e => setLeaveStartDate(e.target.value)}
+                onChange={setLeaveStartDate}
                 className="w-full border border-[#e2e8f0] rounded-xl px-3 py-2 text-[13px] font-bold text-[#002f76] focus:outline-none focus:border-[#0050d5] focus:ring-1 focus:ring-[#0050d5] bg-white shadow-sm"
               />
             </div>
             <div>
               <label className="block text-[13px] font-extrabold text-[#002f76] mb-1.5">End Date</label>
-              <input
-                type="date"
+              <DatePickerField
                 value={leaveEndDate}
-                onChange={e => setLeaveEndDate(e.target.value)}
+                onChange={setLeaveEndDate}
                 className="w-full border border-[#e2e8f0] rounded-xl px-3 py-2 text-[13px] font-bold text-[#002f76] focus:outline-none focus:border-[#0050d5] focus:ring-1 focus:ring-[#0050d5] bg-white shadow-sm"
               />
             </div>

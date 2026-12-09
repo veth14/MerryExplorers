@@ -14,6 +14,7 @@ import {
 } from "@/lib/calendar-events";
 import { ProgramSessionsCalendar } from "@/components/calendar/program-sessions-calendar";
 import { EventPhotoFrame } from "@/components/calendar/event-photo-frame";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 import {
   PROGRAM_SCHEDULE_CONFIGS,
   ProgramSessionItem,
@@ -834,20 +835,18 @@ function EventFormModal({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <span className="text-[10px] font-bold text-[#718096] uppercase mb-1 block">Start Date</span>
-                  <input
-                    type="date"
+                  <DatePickerField
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={setStartDate}
                     className="w-full rounded-xl border-2 border-[#e2e8f0] bg-[#f8faff] px-3 py-2 text-[12.5px] font-bold text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white transition-all"
                   />
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-[#718096] uppercase mb-1 block">End Date (opt)</span>
-                  <input
-                    type="date"
+                  <DatePickerField
                     value={endDate}
                     min={startDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={setEndDate}
                     className="w-full rounded-xl border-2 border-[#e2e8f0] bg-[#f8faff] px-3 py-2 text-[12.5px] font-bold text-[#002f76] outline-none focus:border-[#0050d5] focus:bg-white transition-all"
                   />
                 </div>
@@ -1513,11 +1512,10 @@ function DayDrawer({
                           <label className="block text-[11px] font-black uppercase tracking-wider text-slate-600">
                             Select New Date
                           </label>
-                          <input
-                            type="date"
+                          <DatePickerField
                             value={targetDateStr}
                             min={getMinAllowedDate(s)}
-                            onChange={(e) => setTargetDateStr(e.target.value)}
+                            onChange={setTargetDateStr}
                             className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-[13px] font-bold text-[#002f76] focus:outline-none focus:ring-2 focus:ring-[#0033a0]/30"
                           />
                           {getMinAllowedDate(s) && (

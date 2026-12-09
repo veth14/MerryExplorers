@@ -12,6 +12,7 @@ import { SiteHeader } from "@/components/landing/site-header";
 import { DreamBanner } from "@/components/DreamBanner";
 import Tesseract from "tesseract.js";
 import SignatureCanvas from "react-signature-canvas";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 type ProgramId = keyof typeof PROGRAM_SLOTS;
 type SlotData = Record<string, Record<string, { maxSlots: number; taken: number; available: number }>>;
@@ -1024,7 +1025,7 @@ export default function RegisterPage() {
                       <input className={inputCls} value={childInfo.nickname} onChange={e => setChildInfo((p: any) => ({ ...p, nickname: e.target.value }))} onBlur={e => setChildInfo((p: any) => ({ ...p, nickname: formatPersonName(e.target.value) }))} placeholder="What do you call them?" />
                     </FieldRow>
                     <FieldRow label="Date of Birth *">
-                      <input type="date" className={inputCls} value={childInfo.dateOfBirth} onChange={e => setChildInfo((p: any) => ({ ...p, dateOfBirth: e.target.value }))} />
+                      <DatePickerField className={inputCls} value={childInfo.dateOfBirth} onChange={date => setChildInfo((p: any) => ({ ...p, dateOfBirth: date }))} />
                     </FieldRow>
                     <FieldRow label="Gender *">
                       <select className={inputCls} value={childInfo.gender} onChange={e => setChildInfo((p: any) => ({ ...p, gender: e.target.value }))}>

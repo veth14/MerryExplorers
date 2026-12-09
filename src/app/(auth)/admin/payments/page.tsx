@@ -6,6 +6,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { m } from "framer-motion";
 import { AppShell } from "@/components/app-shell";
 import { TablePagination } from "@/components/ui/table-pagination";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 import {
   calcRegistrationTerms,
   getStudentSessionInfo,
@@ -2843,10 +2844,9 @@ function AdminPaymentsPageInner() {
                       </div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                      <input
-                        type="date"
+                      <DatePickerField
                         value={customDueDateInput}
-                        onChange={(e) => setCustomDueDateInput(e.target.value)}
+                        onChange={setCustomDueDateInput}
                         style={{ padding: "6px 10px", border: "1px solid #7dd3fc", borderRadius: "8px", background: "white", color: "#334155", fontSize: "13px", fontWeight: 700 }}
                       />
                       <button
@@ -3395,7 +3395,7 @@ function AdminPaymentsPageInner() {
                     </div>
                     <div>
                       <span style={label}>Date paid</span>
-                      <input type="date" max={todayIso()} value={form.paidOn} onChange={(e) => { paidOnTouched.current = true; setF({ paidOn: e.target.value }); }} style={input} />
+                      <DatePickerField max={todayIso()} value={form.paidOn} onChange={(date) => { paidOnTouched.current = true; setF({ paidOn: date }); }} style={input} />
                     </div>
                   </div>
                   {ocrAmount != null && (

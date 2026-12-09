@@ -1,16 +1,28 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 export function CustomDatePicker({
   selectedDate,
   onChange,
   triggerClassName,
+  triggerStyle,
+  minDate,
+  maxDate,
+  disabled = false,
+  required = false,
+  ariaLabel,
 }: {
   selectedDate: string;
   onChange: (date: string) => void;
   triggerClassName?: string;
+  triggerStyle?: CSSProperties;
+  minDate?: string;
+  maxDate?: string;
+  disabled?: boolean;
+  required?: boolean;
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -25,6 +37,14 @@ export function CustomDatePicker({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const portalRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 0 });
+
+  useEffect(() => {
+    if (!selectedDate) return;
+    const parsed = new Date(`${selectedDate.slice(0, 10)}T12:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      setCurrentMonth(new Date(parsed.getFullYear(), parsed.getMonth(), 1));
+    }
+  }, [selectedDate]);
 
   // Detect mobile on mount and resize
   useEffect(() => {
@@ -72,18 +92,21 @@ export function CustomDatePicker({
   }, [open, isMobile]);
 
   const handleToggleOpen = () => {
-    if (!open && dropdownRef.current) {
+    if (!open && !disabled && dropdownRef.current) {
       const rect = dropdownRef.current.getBoundingClientRect();
-      // Clamp left so the 280px picker doesn't overflow the viewport
-      const pickerWidth = 288;
+      const pickerWidth = Math.min(328, window.innerWidth - 24);
       const maxLeft = window.innerWidth - pickerWidth - 12;
+      const estimatedHeight = 470;
+      const below = rect.bottom + estimatedHeight + 8 <= window.innerHeight;
       setCoords({
-        top: rect.bottom + 8,
+        top: below ? rect.bottom + 8 : Math.max(12, rect.top - estimatedHeight - 8),
         left: Math.min(rect.left, maxLeft < 0 ? 8 : maxLeft),
         width: rect.width,
       });
+      setOpen(true);
+      return;
     }
-    setOpen(!open);
+    if (!disabled) setOpen(!open);
   };
 
   const daysInMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0).getDate();
@@ -102,9 +125,16 @@ export function CustomDatePicker({
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, "0");
     const dd = String(d.getDate()).padStart(2, "0");
-    onChange(`${yyyy}-${mm}-${dd}`);
+    const nextDate = `${yyyy}-${mm}-${dd}`;
+    if ((minDate && nextDate < minDate) || (maxDate && nextDate > maxDate)) return;
+    onChange(nextDate);
     setOpen(false);
   };
+
+  const todayIso = (() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  })();
 
   const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const daysOfWeek = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
@@ -189,20 +219,23 @@ export function CustomDatePicker({
           const ddStr = String(d.getDate()).padStart(2, "0");
           const dateStr = `${yyyy}-${mm}-${ddStr}`;
           const isSelected = selectedDate === dateStr;
-          const now = new Date();
-          const isToday = d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+          const isToday = dateStr === todayIso;
+          const isOutOfRange = Boolean((minDate && dateStr < minDate) || (maxDate && dateStr > maxDate));
 
           return (
             <button
               key={day}
+              type="button"
               onClick={() => handleSelect(day)}
+              disabled={isOutOfRange}
               aria-label={`${day}${isToday ? ", today" : ""}${isSelected ? ", selected" : ""}`}
               aria-pressed={isSelected}
-              className={`relative h-9 w-full rounded-full flex items-center justify-center text-[13px] font-bold transition-all
+              className={`relative h-11 w-full rounded-full flex items-center justify-center text-[13px] font-bold transition-all
                 ${isSelected ? "bg-[#0033A0] text-white shadow-md scale-105" : ""}
                 ${!isSelected && isToday ? "bg-amber-50 text-amber-800 hover:bg-amber-100" : ""}
                 ${isToday ? `after:absolute after:bottom-1 after:left-1/2 after:h-1 after:w-1 after:-translate-x-1/2 after:rounded-full ${isSelected ? "after:bg-white" : "after:bg-amber-500"}` : ""}
                 ${!isSelected && !isToday ? "text-[#334155] hover:bg-brand-sky/60" : ""}
+                ${isOutOfRange ? "cursor-not-allowed text-slate-300 opacity-50 hover:bg-transparent" : ""}
               `}
             >
               {day}
@@ -214,18 +247,17 @@ export function CustomDatePicker({
       {/* Footer Actions */}
       <div className="mt-4 flex gap-2">
         <button
+          type="button"
           onClick={() => { setOpen(false); onChange(""); }}
           className="flex-1 py-2 rounded-xl border border-[#d0d8e8] text-[12px] font-bold text-[#5a6e8c] hover:bg-[#f0f4f9] transition-colors"
         >
           Clear
         </button>
         <button
+          type="button"
           onClick={() => {
-            const t = new Date();
-            const y = t.getFullYear();
-            const m = String(t.getMonth() + 1).padStart(2, "0");
-            const d = String(t.getDate()).padStart(2, "0");
-            onChange(`${y}-${m}-${d}`);
+            if ((minDate && todayIso < minDate) || (maxDate && todayIso > maxDate)) return;
+            onChange(todayIso);
             setOpen(false);
           }}
           className="flex-1 py-2 rounded-xl bg-brand-sky/50 border border-brand-sky text-[12px] font-bold text-brand-navy hover:bg-brand-sky transition-colors"
@@ -241,6 +273,11 @@ export function CustomDatePicker({
       <button
         type="button"
         onClick={handleToggleOpen}
+        disabled={disabled}
+        aria-label={ariaLabel || "Choose date"}
+        aria-required={required || undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
         className={triggerClassName
           ? `flex items-center justify-between gap-2.5 whitespace-nowrap transition-all duration-200 ${triggerClassName} ${
               open || selectedDate
@@ -252,6 +289,7 @@ export function CustomDatePicker({
                 ? "border-brand-blue/40 bg-brand-sky text-brand-blue shadow-sm"
                 : "border-brand-sky bg-brand-sky/40 text-brand-navy hover:bg-brand-sky"
             }`}
+        style={triggerStyle}
       >
         {displayValue}
         <span className="material-symbols-outlined text-brand-blue" style={{ fontSize: "16px" }}>
@@ -291,7 +329,9 @@ export function CustomDatePicker({
           <div
             ref={portalRef}
             style={{ position: "fixed", top: coords.top, left: coords.left }}
-            className="z-[99999] w-[288px] rounded-3xl bg-white border-2 border-brand-sky shadow-[0_20px_60px_-15px_rgba(0,51,160,0.15)] origin-top animate-in fade-in zoom-in-95 duration-200"
+            role="dialog"
+            aria-label="Choose a date"
+            className="z-[99999] w-[328px] max-w-[calc(100vw-24px)] rounded-3xl bg-white border-2 border-brand-sky shadow-[0_20px_60px_-15px_rgba(0,51,160,0.15)] origin-top animate-in fade-in zoom-in-95 duration-200"
           >
             {calendarPanel}
           </div>

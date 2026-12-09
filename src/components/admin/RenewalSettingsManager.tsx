@@ -5,6 +5,7 @@ import { computeAdventureBadge } from "@/lib/adventure-badge";
 import { upsertAdventureCycleHistory } from "@/lib/adventure-cycle";
 import { PROGRAM_SLOTS } from "@/data/landing";
 import { PROGRAM_SCHEDULE_CONFIGS } from "@/lib/program-sessions";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 // Visual metadata for programs
 export const PROGRAM_CONFIG_META: Record<string, { emoji: string; color: string; bg: string; border: string; gradient: string; short: string; badge: string }> = {
@@ -837,12 +838,11 @@ export function RenewalSettingsManager() {
                             <label className="text-[9.5px] font-black uppercase tracking-wider text-slate-500 block">
                               Adv {currentAdv} · {currentAdvYear} Started
                             </label>
-                            <input
-                              type="date"
+                            <DatePickerField
                               value={prog.adventureStartDate ? prog.adventureStartDate.slice(0, 10) : ""}
-                              onChange={(e) =>
+                              onChange={(date) =>
                                 updateProgram(prog.programKey, {
-                                  adventureStartDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                                  adventureStartDate: date ? `${date}T00:00:00.000Z` : null,
                                 })
                               }
                               className="w-full h-7 rounded-lg border border-slate-300 bg-slate-50 px-2 text-[11px] font-bold text-[#002f76] focus:border-[#0033a0] focus:bg-white focus:outline-none"
@@ -929,12 +929,11 @@ export function RenewalSettingsManager() {
                             <label className="text-[9.5px] font-black uppercase tracking-wider text-slate-500 block">
                               Adv {nextAdv} Starts
                             </label>
-                            <input
-                              type="date"
+                            <DatePickerField
                               value={prog.nextAdventureStart ? prog.nextAdventureStart.slice(0, 10) : ""}
-                              onChange={(e) =>
+                              onChange={(date) =>
                                 updateProgram(prog.programKey, {
-                                  nextAdventureStart: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                                  nextAdventureStart: date ? `${date}T00:00:00.000Z` : null,
                                 })
                               }
                               className="w-full h-7 rounded-lg border border-slate-300 bg-slate-50 px-2 text-[11px] font-bold text-[#002f76] focus:border-[#0033a0] focus:bg-white focus:outline-none"
@@ -1024,10 +1023,9 @@ export function RenewalSettingsManager() {
                                 <span className="block text-[10px] font-black uppercase tracking-wide text-slate-500">
                                   Adventure {entry.adventureNumber} started
                                 </span>
-                                <input
-                                  type="date"
+                                <DatePickerField
                                   value={entry.startDate.slice(0, 10)}
-                                  onChange={(event) => updateCycleHistoryDate(prog.programKey, entry.adventureNumber, event.target.value)}
+                                  onChange={(date) => updateCycleHistoryDate(prog.programKey, entry.adventureNumber, date)}
                                   className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
                                 />
                               </label>
@@ -1066,12 +1064,11 @@ export function RenewalSettingsManager() {
                         <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
                           Current Batch Start Date
                         </label>
-                        <input
-                          type="date"
+                        <DatePickerField
                           value={prog.adventureStartDate ? prog.adventureStartDate.slice(0, 10) : ""}
-                          onChange={(e) =>
+                          onChange={(date) =>
                             updateProgram(prog.programKey, {
-                              adventureStartDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                              adventureStartDate: date ? `${date}T00:00:00.000Z` : null,
                             })
                           }
                           className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
@@ -1082,12 +1079,11 @@ export function RenewalSettingsManager() {
                         <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
                           Current Batch End Date
                         </label>
-                        <input
-                          type="date"
+                        <DatePickerField
                           value={prog.currentBatchEndDate ? prog.currentBatchEndDate.slice(0, 10) : ""}
-                          onChange={(e) =>
+                          onChange={(date) =>
                             updateProgram(prog.programKey, {
-                              currentBatchEndDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                              currentBatchEndDate: date ? `${date}T00:00:00.000Z` : null,
                             })
                           }
                           className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
@@ -1100,12 +1096,11 @@ export function RenewalSettingsManager() {
                         <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
                           Next Batch Start Date
                         </label>
-                        <input
-                          type="date"
+                        <DatePickerField
                           value={prog.nextAdventureStart ? prog.nextAdventureStart.slice(0, 10) : ""}
-                          onChange={(e) =>
+                          onChange={(date) =>
                             updateProgram(prog.programKey, {
-                              nextAdventureStart: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                              nextAdventureStart: date ? `${date}T00:00:00.000Z` : null,
                             })
                           }
                           className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
@@ -1390,13 +1385,12 @@ export function RenewalSettingsManager() {
                               </button>
                             )}
                           </div>
-                          <input
-                            type="date"
+                          <DatePickerField
                             value={openDateStr}
-                            onChange={(e) =>
+                            onChange={(date) =>
                               updateProgram(prog.programKey, {
-                                newFamilyRegistrationOpenDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
-                                ...(e.target.value ? { registrationOpen: true } : {}),
+                                newFamilyRegistrationOpenDate: date ? `${date}T00:00:00.000Z` : null,
+                                ...(date ? { registrationOpen: true } : {}),
                               })
                             }
                             className="w-full h-8 rounded-lg border border-blue-200 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
@@ -1503,12 +1497,11 @@ export function RenewalSettingsManager() {
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <input
-                          type="date"
+                        <DatePickerField
                           value={prog.downpaymentStartDate ? prog.downpaymentStartDate.slice(0, 10) : ""}
-                          onChange={(e) =>
+                          onChange={(date) =>
                             updateProgram(prog.programKey, {
-                              downpaymentStartDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                              downpaymentStartDate: date ? `${date}T00:00:00.000Z` : null,
                             })
                           }
                           className="flex-1 h-8 rounded-lg border border-violet-200 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-violet-400 focus:outline-none"

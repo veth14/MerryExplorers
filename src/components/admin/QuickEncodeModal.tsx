@@ -5,6 +5,7 @@ import { m, AnimatePresence } from "framer-motion";
 import { PROGRAM_SLOTS } from "@/data/landing";
 import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
 import { readReceipt, type ReceiptData } from "@/lib/receipt-ocr";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 
 export interface RenewalFamilyOption {
   _id: string;
@@ -1247,11 +1248,10 @@ export function QuickEncodeModal({ isOpen, onClose, onSuccess, currentAdventure 
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">Date Paid (on Receipt) *</label>
-                        <input
-                          type="date"
+                        <DatePickerField
                           required={recordPayment}
                           value={paymentDate}
-                          onChange={(e) => setPaymentDate(e.target.value)}
+                          onChange={setPaymentDate}
                           className="w-full rounded-xl border border-slate-300 px-3 py-2 text-[12.5px] font-bold text-slate-800"
                         />
                       </div>

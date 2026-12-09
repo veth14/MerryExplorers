@@ -13,6 +13,7 @@ import VirtualOnboardingModal from "@/components/VirtualOnboardingModal";
 import VirtualDashboard from "@/components/VirtualDashboard";
 import TrailblazerDashboard from "@/components/TrailblazerDashboard";
 import { parseReference } from "@/lib/receipt-ocr";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 import {
   getCompletedSessionsCount,
   matchProgramSchedule,
@@ -3252,7 +3253,7 @@ function ProfileTab({ profile, user, showToast, isVirtualTutorial }: { profile: 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
               <div>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#1e293b", marginBottom: "6px" }}>Date of Birth</label>
-                <input disabled={!isEditing} type="date" value={formData.dateOfBirth} onChange={e => setFormData({ ...formData, dateOfBirth: e.target.value })} style={{ width: "100%", padding: "12px 16px", borderRadius: "12px", border: "1.5px solid #e2e8f0", fontSize: "14px", color: isEditing ? "#0f172a" : "#64748b", background: isEditing ? "white" : "#f8fafc", boxSizing: "border-box", transition: "border 0.2s" }} onFocus={e => e.target.style.borderColor = "#3b82f6"} onBlur={e => e.target.style.borderColor = "#e2e8f0"} />
+                <DatePickerField disabled={!isEditing} value={formData.dateOfBirth} onChange={date => setFormData({ ...formData, dateOfBirth: date })} ariaLabel="Date of birth" style={{ width: "100%", padding: "12px 16px", borderRadius: "12px", border: "1.5px solid #e2e8f0", fontSize: "14px", color: isEditing ? "#0f172a" : "#64748b", background: isEditing ? "white" : "#f8fafc", boxSizing: "border-box", transition: "border 0.2s" }} />
               </div>
               <div>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: "700", color: "#1e293b", marginBottom: "6px" }}>Gender</label>
