@@ -33,6 +33,7 @@ export type ProgramRenewalEntry = {
   currentAdventure: number;            // which adventure number the program is currently in (e.g. 2)
   currentAdventureYear: number;       // calendar year for this adventure sequence
   adventureStartDate?: string | null;  // when current adventure started/starts (ISO date or YYYY-MM-DD)
+  currentBatchEndDate?: string | null; // optional end date for the active non-adventure batch
   nextAdventureStart: string | null;  // ISO date string for next adventure (e.g. Adventure 3)
   cycleHistory?: { adventureNumber: number; adventureYear?: number; startDate: string }[];
   registrationOpen: boolean;          // whether public registration is open (true = open, false = closed)
@@ -122,6 +123,7 @@ function applyAutoRollover(programs: ProgramRenewalEntry[]): {
         currentAdventure: nextAdvNum,
         currentAdventureYear: nextYear,
         adventureStartDate: shiftedStart, // moved to left side
+        currentBatchEndDate: null,
         cycleHistory: upsertAdventureCycleHistory(previousHistory, nextAdvNum, shiftedStart, nextYear),
         nextAdventureStart: null,          // right side is empty and ready to be set again
         registrationOpen: true,            // new adventure starts open for registration
@@ -142,6 +144,7 @@ function applyAutoRollover(programs: ProgramRenewalEntry[]): {
         return {
           ...p,
           adventureStartDate: p.nextAdventureStart, // moved to left side
+          currentBatchEndDate: null,
           nextAdventureStart: null,                  // right side is empty
           registrationOpen: true,
           renewalOpenDate: null,
@@ -162,6 +165,7 @@ function defaultPrograms(): ProgramRenewalEntry[] {
     currentAdventure: 2,
     currentAdventureYear: 2026,
     adventureStartDate: null,
+    currentBatchEndDate: null,
     nextAdventureStart: null,
     cycleHistory: [],
     registrationOpen: true,
@@ -193,6 +197,7 @@ export async function GET() {
             currentAdventure: existing.currentAdventure ?? 2,
             currentAdventureYear: existing.currentAdventureYear || Number(existing.adventureStartDate?.slice(0, 4)) || 2026,
             adventureStartDate: existing.adventureStartDate ?? null,
+            currentBatchEndDate: existing.currentBatchEndDate ?? null,
             cycleHistory: cycleHistoryWithCurrent(existing),
             registrationOpen: existing.registrationOpen !== false,
             registrationAutoCloseDays: existing.registrationAutoCloseDays ?? 7,
@@ -211,6 +216,7 @@ export async function GET() {
             currentAdventure: 2,
             currentAdventureYear: 2026,
             adventureStartDate: null,
+            currentBatchEndDate: null,
             nextAdventureStart: null,
             cycleHistory: [],
             registrationOpen: true,
@@ -304,6 +310,10 @@ export async function PUT(req: NextRequest) {
         currentAdventure: p?.currentAdventure ?? 2,
         currentAdventureYear: Number(p?.currentAdventureYear) || Number(p?.adventureStartDate?.slice(0, 4)) || 2026,
         adventureStartDate: p?.adventureStartDate ?? null,
+        currentBatchEndDate:
+          p && Object.prototype.hasOwnProperty.call(p, "currentBatchEndDate")
+            ? p.currentBatchEndDate ?? null
+            : old?.currentBatchEndDate ?? null,
         cycleHistory: upsertAdventureCycleHistory(
           p?.cycleHistory ?? old?.cycleHistory,
           p?.currentAdventure ?? 2,

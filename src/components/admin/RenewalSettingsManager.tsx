@@ -78,6 +78,7 @@ export type ProgramRenewalEntry = {
   currentAdventure: number;            // which adventure number the program is currently in (e.g. 2)
   currentAdventureYear: number;       // calendar year for the current adventure sequence
   adventureStartDate?: string | null;  // when current adventure started/starts (ISO or YYYY-MM-DD)
+  currentBatchEndDate?: string | null; // optional end date for the active non-adventure batch
   nextAdventureStart: string | null;  // ISO date string for next adventure (e.g. Adventure 3)
   cycleHistory?: { adventureNumber: number; adventureYear?: number; startDate: string }[];
   registrationOpen: boolean;          // whether public registration is open (true = open, false = closed)
@@ -210,11 +211,12 @@ export function RenewalSettingsManager() {
       if (Array.isArray(d.programs)) {
         const merged: ProgramRenewalEntry[] = DEFAULT_PROGRAMS.map((key) => {
           const existing = d.programs.find((p: ProgramRenewalEntry) => p.programKey === key);
-          return existing ?? {
+          return existing ? { ...existing, currentBatchEndDate: existing.currentBatchEndDate ?? null } : {
             programKey: key,
             currentAdventure: 1,
             currentAdventureYear: 2026,
             adventureStartDate: null,
+            currentBatchEndDate: null,
             nextAdventureStart: null,
             cycleHistory: [],
             registrationOpen: true,
@@ -241,6 +243,7 @@ export function RenewalSettingsManager() {
               p.currentAdventure = nextAdvNum;
               p.currentAdventureYear = nextYear;
               p.adventureStartDate = p.nextAdventureStart || masterNextDate;
+              p.currentBatchEndDate = null;
               p.cycleHistory = upsertAdventureCycleHistory(history, nextAdvNum, p.adventureStartDate, nextYear);
               p.nextAdventureStart = null;
               p.registrationOpen = true;
@@ -250,6 +253,7 @@ export function RenewalSettingsManager() {
               p.nextCustomSessions = null;
             } else if (p.nextAdventureStart && todayStr >= p.nextAdventureStart.slice(0, 10)) {
               p.adventureStartDate = p.nextAdventureStart;
+              p.currentBatchEndDate = null;
               p.nextAdventureStart = null;
               p.registrationOpen = true;
               p.customSessions = p.nextCustomSessions || null;
@@ -1044,12 +1048,12 @@ export function RenewalSettingsManager() {
                     </div>
                   )}
 
-                  {/* ── Ballet / Virtual Tutorial: simplified Start Date + Next Batch ── */}
+                  {/* ── Non-adventure programs: current batch dates + next batch start ── */}
                   {!isAdventureProg && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                       <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/60 p-3 space-y-1">
                         <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
-                          Start Date
+                          Current Batch Start Date
                         </label>
                         <input
                           type="date"
@@ -1063,9 +1067,27 @@ export function RenewalSettingsManager() {
                         />
                         <p className="text-[9.5px] text-slate-400 font-semibold truncate">{currentStartDateDisplay}</p>
                       </div>
+                      <div className="rounded-2xl border-2 border-slate-100 bg-slate-50/60 p-3 space-y-1">
+                        <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
+                          Current Batch End Date
+                        </label>
+                        <input
+                          type="date"
+                          value={prog.currentBatchEndDate ? prog.currentBatchEndDate.slice(0, 10) : ""}
+                          onChange={(e) =>
+                            updateProgram(prog.programKey, {
+                              currentBatchEndDate: e.target.value ? `${e.target.value}T00:00:00.000Z` : null,
+                            })
+                          }
+                          className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
+                        />
+                        <p className="text-[9.5px] text-slate-400 font-semibold truncate">
+                          {prog.currentBatchEndDate ? fmtDate(prog.currentBatchEndDate) : "Optional · active batch only"}
+                        </p>
+                      </div>
                       <div className={`rounded-2xl border-2 p-3 space-y-1 ${prog.nextAdventureStart ? "border-slate-100 bg-slate-50/60" : "border-dashed border-slate-200"}`}>
                         <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
-                          Next Batch / End Date
+                          Next Batch Start Date
                         </label>
                         <input
                           type="date"
@@ -1078,7 +1100,7 @@ export function RenewalSettingsManager() {
                           className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11.5px] font-bold text-[#002f76] focus:border-[#0033a0] focus:outline-none"
                         />
                         <p className="text-[9.5px] text-slate-400 font-semibold truncate">
-                          {prog.nextAdventureStart ? nextStartDateDisplay : "Optional"}
+                          {prog.nextAdventureStart ? nextStartDateDisplay : "Optional · does not change current batch"}
                         </p>
                       </div>
                       {/* Number of Sessions */}
