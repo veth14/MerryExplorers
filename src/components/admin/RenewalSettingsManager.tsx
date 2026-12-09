@@ -656,6 +656,9 @@ export function RenewalSettingsManager() {
               : "Not set";
 
             const currentAdv = prog.currentAdventure ?? 2;
+            const priorCycleHistory = (prog.cycleHistory || [])
+              .filter((entry) => entry.adventureNumber < currentAdv)
+              .sort((a, b) => b.adventureNumber - a.adventureNumber);
             const currentAdvYear = prog.currentAdventureYear || Number(prog.adventureStartDate?.slice(0, 4)) || 2026;
             const nextAdvYear = prog.nextAdventureStart ? Number(prog.nextAdventureStart.slice(0, 4)) || currentAdvYear : currentAdvYear;
             const nextAdv = nextAdvYear > currentAdvYear ? 1 : currentAdv + 1;
@@ -997,19 +1000,26 @@ export function RenewalSettingsManager() {
                   )}
 
                   {isAdventureProg && (
-                    <div className="rounded-2xl border-2 border-indigo-100 bg-indigo-50/50 p-4 space-y-3">
-                      <div>
-                        <div className="text-[11px] font-black uppercase tracking-wider text-indigo-900">Adventure start history</div>
-                        <p className="mt-1 text-[10.5px] font-medium text-indigo-800/75">
-                          Past start dates are saved per cycle and used for session balance and interest calculations.
+                    <details className="group rounded-2xl border-2 border-indigo-100 bg-indigo-50/40">
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3 hover:bg-indigo-50 [&::-webkit-details-marker]:hidden">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span aria-hidden="true">🗂️</span>
+                          <span className="truncate text-[10.5px] font-black uppercase tracking-wider text-indigo-900">Adventure start history</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="rounded-full bg-white px-2.5 py-1 text-[9.5px] font-bold text-indigo-700 ring-1 ring-indigo-100">
+                            {priorCycleHistory.length} saved
+                          </span>
+                          <span aria-hidden="true" className="text-sm font-black text-indigo-700 transition-transform group-open:rotate-180">⌄</span>
+                        </span>
+                      </summary>
+                      <div className="space-y-3 border-t border-indigo-100 px-4 pb-4 pt-3">
+                        <p className="text-[10.5px] font-medium text-indigo-800/75">
+                          Saved dates support past session balances and interest calculations.
                         </p>
-                      </div>
-                      {(prog.cycleHistory || []).filter((entry) => entry.adventureNumber < currentAdv).length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {(prog.cycleHistory || [])
-                            .filter((entry) => entry.adventureNumber < currentAdv)
-                            .sort((a, b) => b.adventureNumber - a.adventureNumber)
-                            .map((entry) => (
+                        {priorCycleHistory.length > 0 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {priorCycleHistory.map((entry) => (
                               <label key={entry.adventureNumber} className="rounded-xl border border-indigo-100 bg-white p-3 space-y-1">
                                 <span className="block text-[10px] font-black uppercase tracking-wide text-slate-500">
                                   Adventure {entry.adventureNumber} started
@@ -1022,13 +1032,14 @@ export function RenewalSettingsManager() {
                                 />
                               </label>
                             ))}
-                        </div>
-                      ) : (
-                        <p className="rounded-xl border border-indigo-100 bg-white px-3 py-2 text-[10.5px] font-semibold text-slate-500">
-                          Earlier start dates will be added here when the next Adventure cycle begins.
-                        </p>
-                      )}
-                    </div>
+                          </div>
+                        ) : (
+                          <p className="rounded-xl border border-indigo-100 bg-white px-3 py-2 text-[10.5px] font-semibold text-slate-500">
+                            Earlier start dates will be added here when the next Adventure cycle begins.
+                          </p>
+                        )}
+                      </div>
+                    </details>
                   )}
 
                   {/* Curious Explorer Master Sync Helper */}
