@@ -65,6 +65,7 @@ export async function PATCH(
     const now = new Date();
 
     if (action === "verify") {
+      const sendEmailRequested = body.sendEmail !== false;
       // Atomically claim the order first so simultaneous clicks never waste ticket sequence numbers
       const lockResult = await db.collection("event_passes").findOneAndUpdate(
         { _id: new ObjectId(id), status: "pending_verification" },
@@ -113,25 +114,27 @@ export async function PATCH(
 
         let emailSent = false;
         let combinedPassCount = 0;
-        try {
-          const emailOrder = await preparePassEmailBundle(db, verifiedOrder);
-          combinedPassCount = emailOrder.emailBundle ? emailOrder.quantity : 0;
-          const emailPayload = await buildPassConfirmationEmail(
-            emailOrder,
-            settings,
-            getPublicAppOrigin(request.url)
-          );
-          emailSent = await sendChristmasPassEmail({
-            to: verifiedOrder.buyerEmail,
-            subject: getPassConfirmationEmailSubject(emailOrder),
-            html: emailPayload.html,
-            attachments: emailPayload.attachments,
-          });
-          if (emailSent) {
-            await markPassEmailBundleSent(db, emailOrder, new Date());
+        if (sendEmailRequested) {
+          try {
+            const emailOrder = await preparePassEmailBundle(db, verifiedOrder);
+            combinedPassCount = emailOrder.emailBundle ? emailOrder.quantity : 0;
+            const emailPayload = await buildPassConfirmationEmail(
+              emailOrder,
+              settings,
+              getPublicAppOrigin(request.url)
+            );
+            emailSent = await sendChristmasPassEmail({
+              to: verifiedOrder.buyerEmail,
+              subject: getPassConfirmationEmailSubject(emailOrder),
+              html: emailPayload.html,
+              attachments: emailPayload.attachments,
+            });
+            if (emailSent) {
+              await markPassEmailBundleSent(db, emailOrder, new Date());
+            }
+          } catch (emailErr) {
+            console.error("[christmas-passes verify] Email error:", emailErr);
           }
-        } catch (emailErr) {
-          console.error("[christmas-passes verify] Email error:", emailErr);
         }
 
         await db.collection("audit_log").insertOne({

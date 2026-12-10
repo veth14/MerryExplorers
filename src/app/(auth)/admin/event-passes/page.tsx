@@ -102,6 +102,8 @@ export default function AdminEventPassesPage() {
   const [tab, setTab] = useState<FilterTab>("pending_verification");
   const [search, setSearch] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<ChristmasPassOrder | null>(null);
+  const [verifyEmailPreviewOpen, setVerifyEmailPreviewOpen] = useState(false);
+  const [sendEmailOnVerify, setSendEmailOnVerify] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
@@ -145,6 +147,19 @@ export default function AdminEventPassesPage() {
     const hasPaid = familyOrders.some(isPaidOrder);
     if (!hasComplimentary || !hasPaid) return null;
     return { totalPasses: familyOrders.reduce((sum, order) => sum + Number(order.quantity || order.attendees.length), 0) };
+  }, [orders, selectedOrder]);
+  const verifyEmailOrders = useMemo(() => {
+    if (!selectedOrder) return [];
+    const registrationId = String(selectedOrder.familyClaim?.matchedRegistrationId || "");
+    const related = registrationId
+      ? orders.filter((order) =>
+          order.status === "verified" &&
+          String(order.familyClaim?.matchedRegistrationId || "") === registrationId &&
+          (order.pricingTier === "adventure3_free" || order.complimentarySource === "adventure3" || !isComplimentaryPass(order))
+        )
+      : [];
+    if (!related.some((order) => order.id === selectedOrder.id)) related.push(selectedOrder);
+    return related;
   }, [orders, selectedOrder]);
 
   const checkedInRows = useMemo(() => {
@@ -1128,17 +1143,13 @@ export default function AdminEventPassesPage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() =>
-                      runPatchAction(
-                        selectedOrder.id!,
-                        { action: "verify" },
-                        (res) =>
-                          `✅ Verified! Issued ${res.ticketNumbers}${res.emailSent ? res.combinedPassCount ? ` & sent one email with all ${res.combinedPassCount} family passes.` : " & sent Ticket # email." : " (email failed — retry Resend)"}`
-                      )
-                    }
+                    onClick={() => {
+                      setSendEmailOnVerify(Boolean(selectedOrder.buyerEmail));
+                      setVerifyEmailPreviewOpen(true);
+                    }}
                     className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-[13px] font-black shadow-sm cursor-pointer disabled:opacity-50"
                   >
-                    {busy ? "Verifying…" : "✅ Verify & Email Ticket #"}
+                    ✅ Review &amp; Verify Ticket
                   </button>
                 )}
 
@@ -1202,6 +1213,88 @@ export default function AdminEventPassesPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {verifyEmailPreviewOpen && selectedOrder && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <section role="dialog" aria-modal="true" aria-labelledby="verify-email-preview-title" className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-[#dbe6f6] bg-white shadow-2xl">
+            <header className="flex items-start justify-between gap-4 bg-gradient-to-r from-[#002f76] to-[#0050d5] px-6 py-5 text-white">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-white/75">Review before sending</p>
+                <h3 id="verify-email-preview-title" className="mt-1 text-lg font-black">Verify and email these tickets?</h3>
+                <p className="mt-1 text-xs text-white/85">Review the exact passes, then choose whether to email them.</p>
+              </div>
+              <button type="button" onClick={() => setVerifyEmailPreviewOpen(false)} className="rounded-full bg-white/15 px-3 py-1.5 font-bold hover:bg-white/25" aria-label="Close preview">✕</button>
+            </header>
+            <div className="flex-1 space-y-4 overflow-y-auto p-5">
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-sm">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Recipient</p>
+                <p className="mt-1 font-bold text-[#002f76]">{selectedOrder.buyerEmail || "No email address on this order"}</p>
+                <p className="mt-1 text-xs text-slate-600">Order {selectedOrder.orderCode} · {selectedOrder.quantity} paid pass{selectedOrder.quantity === 1 ? "" : "es"}</p>
+              </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+                <input
+                  type="checkbox"
+                  checked={sendEmailOnVerify}
+                  onChange={(event) => setSendEmailOnVerify(event.target.checked)}
+                  disabled={!selectedOrder.buyerEmail}
+                  className="mt-0.5 h-4 w-4 accent-[#0033A0]"
+                />
+                <span>
+                  <span className="block text-sm font-extrabold text-[#002f76]">Email these ticket(s) after verification</span>
+                  <span className="mt-0.5 block text-xs text-slate-500">{selectedOrder.buyerEmail || "No email address is saved for this order, so verification will be email-free."}</span>
+                </span>
+              </label>
+              {verifyEmailOrders.map((order) => {
+                const complimentary = isComplimentaryPass(order);
+                const label = complimentary
+                  ? order.complimentarySource === "adventure3" || order.pricingTier === "adventure3_free"
+                    ? "FREE · Adventure 3"
+                    : order.complimentarySource === "ballet"
+                    ? "FREE · Ballet"
+                    : "FREE · Complimentary"
+                  : "PAID · Additional pass";
+                return (
+                  <div key={order.id || order.orderCode} className={`rounded-2xl border p-4 ${complimentary ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-white"}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-extrabold text-[#002f76]">{label}</h4>
+                      <span className="text-[11px] font-semibold text-slate-500">{order.orderCode} · {order.attendees.length} ticket{order.attendees.length === 1 ? "" : "s"}</span>
+                    </div>
+                    <ul className="mt-2 space-y-1.5">
+                      {order.attendees.map((attendee, index) => (
+                        <li key={attendee.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/80 px-3 py-2 text-[12px]">
+                          <span className="font-bold text-slate-800">{attendee.fullName} <span className="font-normal capitalize text-slate-500">· {attendee.role || "guest"}</span></span>
+                          <span className="font-mono text-[11px] font-bold text-[#0033A0]">{attendee.ticketNumber || (order.id === selectedOrder.id ? "Ticket number issued on verify" : `Ticket ${index + 1}`)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-right text-[11px] font-bold text-slate-600">{complimentary ? "₱0 · Free" : `₱${Number(order.amountPaid || 0).toLocaleString("en-PH")} paid`}</p>
+                  </div>
+                );
+              })}
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Only verified paid passes and matching Adventure 3 free passes are combined. Ballet and custom complimentary passes are sent separately.</p>
+            </div>
+            <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-4">
+              <button type="button" disabled={busy} onClick={() => setVerifyEmailPreviewOpen(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700">Back</button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const orderId = selectedOrder.id!;
+                  setVerifyEmailPreviewOpen(false);
+                  void runPatchAction(
+                    orderId,
+                    { action: "verify", sendEmail: sendEmailOnVerify },
+                    (res) => `✅ Verified! Issued ${res.ticketNumbers}${res.emailSent ? res.combinedPassCount ? ` & sent one email with all ${res.combinedPassCount} family passes.` : " & sent Ticket # email." : " (email failed — retry Resend)"}`
+                  );
+                }}
+                className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-black text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {busy ? "Processing…" : sendEmailOnVerify ? "Confirm, Verify & Send Email" : "Confirm Verification Only"}
+              </button>
+            </footer>
+          </section>
         </div>
       )}
 
