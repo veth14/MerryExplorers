@@ -1265,7 +1265,11 @@ export default function AdminEventPassesPage() {
                       {order.attendees.map((attendee, index) => (
                         <li key={attendee.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/80 px-3 py-2 text-[12px]">
                           <span className="font-bold text-slate-800">{attendee.fullName} <span className="font-normal capitalize text-slate-500">· {attendee.role || "guest"}</span></span>
-                          <span className="font-mono text-[11px] font-bold text-[#0033A0]">{attendee.ticketNumber || (order.id === selectedOrder.id ? "Ticket number issued on verify" : `Ticket ${index + 1}`)}</span>
+                          <span className="font-mono text-[11px] font-bold text-[#0033A0]">
+                            {attendee.ticketNumber || (order.id === selectedOrder.id
+                              ? `Expected MX-XMAS-${String((Number(summary?.ticketSeq) || 0) + index + 1).padStart(2, "0")}`
+                              : `Ticket ${index + 1}`)}
+                          </span>
                         </li>
                       ))}
                     </ul>
@@ -1273,7 +1277,7 @@ export default function AdminEventPassesPage() {
                   </div>
                 );
               })}
-              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Only verified paid passes and matching Adventure 3 free passes are combined. Ballet and custom complimentary passes are sent separately.</p>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">The paid ticket number shown is expected from the latest sequence and is finalized when you confirm. Only verified paid passes and matching Adventure 3 free passes are combined; Ballet and custom complimentary passes are sent separately.</p>
             </div>
             <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-4">
               <button type="button" disabled={busy} onClick={() => setVerifyEmailPreviewOpen(false)} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700">Back</button>
