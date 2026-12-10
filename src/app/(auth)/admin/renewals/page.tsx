@@ -778,7 +778,12 @@ export default function RenewalsPage() {
         const res = await adminFetch("/api/renewals/send-email", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ familyId: item.familyId, emailType: type }),
+          body: JSON.stringify({
+            familyId: item.familyId,
+            emailType: type,
+            renewalPeriod: selectedPeriod,
+            renewingTo: currentPeriodConfig.targetLabel,
+          }),
         });
         const d = await res.json().catch(() => ({}));
         if (res.ok && d.success) sent++;
@@ -895,6 +900,8 @@ export default function RenewalsPage() {
         body: JSON.stringify({
           familyId: emailModalFamily._id,
           emailType,
+          renewalPeriod: selectedPeriod,
+          renewingTo: currentPeriodConfig.targetLabel,
           customSubject: emailSubject || undefined,
           customMessage: emailCustomMessage || undefined,
         }),

@@ -21,14 +21,94 @@ export async function POST(request: Request) {
       emailType, // "renewal_open" | "payment_reminder" | "slot_released" | "custom"
       customSubject,
       customMessage,
+      renewalPeriod,
+      renewingTo,
     } = body;
 
-    if (!familyId || !ObjectId.isValid(familyId)) {
+    if (typeof familyId !== "string" || !familyId) {
       return NextResponse.json({ error: "Invalid family ID" }, { status: 400 });
     }
 
     const { db } = await connectToDatabase();
-    const family = await db.collection("renewal_families").findOne({ _id: new ObjectId(familyId) });
+    let canonicalFamilyId = familyId;
+    let family: any = null;
+
+    // The contact-list API synthesizes rows for returning students that do not
+    // yet have a renewal_families document. Materialize one before creating the
+    // personal /renew link so it always contains a valid Mongo family ID.
+    if (familyId.startsWith("synthetic-")) {
+      const registrationId = familyId.slice("synthetic-".length);
+      if (!ObjectId.isValid(registrationId)) {
+        return NextResponse.json({ error: "Invalid family ID" }, { status: 400 });
+      }
+
+      const sourceRegistration = await db.collection("student_registrations").findOne({
+        _id: new ObjectId(registrationId),
+      });
+      if (!sourceRegistration) {
+        return NextResponse.json({ error: "The returning student record could not be found." }, { status: 404 });
+      }
+
+      const parentEmail = String(sourceRegistration.parentInfo?.email || "").trim().toLowerCase();
+      const childName = `${sourceRegistration.childInfo?.firstName || ""} ${sourceRegistration.childInfo?.lastName || ""}`.trim();
+      if (!parentEmail || !childName) {
+        return NextResponse.json({ error: "This student record is missing a parent email or student name." }, { status: 400 });
+      }
+
+      const cleanPeriod = typeof renewalPeriod === "string" ? renewalPeriod.trim() : "";
+      const cleanRenewingTo = typeof renewingTo === "string" ? renewingTo.trim() : "";
+      const byRegistration = await db.collection("renewal_families").findOne({ registrationId });
+      const sameEmailFamilies = byRegistration
+        ? []
+        : await db.collection("renewal_families").find({ parentEmail }).toArray();
+      const normalizeName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const existingFamily = byRegistration || sameEmailFamilies.find(
+        (candidate: any) => normalizeName(String(candidate.childName || "")) === normalizeName(childName)
+      );
+
+      if (existingFamily) {
+        canonicalFamilyId = existingFamily._id.toString();
+        await db.collection("renewal_families").updateOne(
+          { _id: existingFamily._id },
+          {
+            $set: {
+              registrationId,
+              ...(cleanPeriod ? { renewalPeriod: cleanPeriod } : {}),
+              ...(cleanRenewingTo ? { renewingTo: cleanRenewingTo } : {}),
+              updatedAt: new Date(),
+            },
+          }
+        );
+      } else {
+        const now = new Date();
+        const created = await db.collection("renewal_families").insertOne({
+          parentName: String(sourceRegistration.parentInfo?.name || "").trim(),
+          parentEmail,
+          phone: String(sourceRegistration.parentInfo?.phone || sourceRegistration.emergencyContact?.phone || "").trim(),
+          childName,
+          previousProgram: String(sourceRegistration.program || "").trim(),
+          renewingTo: cleanRenewingTo,
+          renewalStatus: "not_yet_submitted",
+          isPioneer: Boolean(sourceRegistration.isPioneer),
+          lastEmailSent: null,
+          lastEmailDate: null,
+          emailHistory: [],
+          notes: "",
+          renewalPeriod: cleanPeriod || "adventure-1-renewal",
+          registrationId,
+          createdAt: now,
+          updatedAt: now,
+        });
+        canonicalFamilyId = created.insertedId.toString();
+      }
+    } else {
+      if (!ObjectId.isValid(familyId)) {
+        return NextResponse.json({ error: "Invalid family ID" }, { status: 400 });
+      }
+      canonicalFamilyId = new ObjectId(familyId).toString();
+    }
+
+    family = await db.collection("renewal_families").findOne({ _id: new ObjectId(canonicalFamilyId) });
 
     if (!family) {
       return NextResponse.json({ error: "Family record not found" }, { status: 404 });
@@ -454,7 +534,7 @@ export async function POST(request: Request) {
 
     // Update email log in family record
     await db.collection("renewal_families").updateOne(
-      { _id: new ObjectId(familyId) },
+      { _id: new ObjectId(canonicalFamilyId) },
       {
         $set: {
           lastEmailSent: emailType === "renewal_open"
