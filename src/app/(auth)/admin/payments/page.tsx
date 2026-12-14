@@ -640,7 +640,7 @@ const sortedBalancesOf = (r: any): any[] =>
 type PaymentKind = "session" | "downpayment" | "registration";
 type DetailItem = { uid: string; acc: Account; payment: Payment; type: PaymentKind; seq?: number; seqTotal?: number };
 type PaymentItem = { uid: string; acc: Account; payment: Payment; type: "session" | "registration"; seq: number; seqTotal: number; advNum: number; advYear: number; tab: Tab };
-type LedgerRow = { key: string; kind: PaymentKind; label: string; date: string; method: string; ref: string; amount: number; verified: boolean; rejected: boolean; regId?: string; child?: string; advNum: number | null; item: DetailItem };
+type LedgerRow = { key: string; kind: PaymentKind; label: string; date: string; method: string; ref: string; amount: number; verified: boolean; rejected: boolean; regId?: string; child?: string; advNum: number | null; item: DetailItem; separateCharge?: boolean };
 // One row of the list = one student (all of that student's payments grouped together)
 type PaymentGroup = {
   key: string; uid: string; acc: Account; type: "session" | "registration";
@@ -781,6 +781,9 @@ function AdminPaymentsPageInner() {
 
   // ── Manual encoding state ──
   const [manualOpen, setManualOpen] = useState(false);
+  const [splitFamilyPayment, setSplitFamilyPayment] = useState(false);
+  const [splitAllocations, setSplitAllocations] = useState<Record<string, string>>({});
+  const [splitBalletKit, setSplitBalletKit] = useState("");
   const [manualAdventureMode, setManualAdventureMode] = useState<"past" | "current" | "next">("current");
   const [form, setForm] = useState({ ...EMPTY_FORM });
   const [receiptFiles, setReceiptFiles] = useState<Array<{ data: string; name: string; file: File }>>([]);
@@ -1661,6 +1664,9 @@ function AdminPaymentsPageInner() {
 
   function openManual() {
     setForm({ ...EMPTY_FORM });
+    setSplitFamilyPayment(false);
+    setSplitAllocations({});
+    setSplitBalletKit("");
     setReceiptFiles([]);
     setParentFilter("");
     setManualError("");
@@ -1683,6 +1689,9 @@ function AdminPaymentsPageInner() {
       registrationId: r.id,
       previousAdventureBalance: typeof r.previousAdventureBalance === "number" ? String(r.previousAdventureBalance) : "",
     });
+    setSplitFamilyPayment(false);
+    setSplitAllocations({});
+    setSplitBalletKit("");
     setParentFilter(fullChildName(r));
     setReceiptFiles([]);
     setManualError("");
@@ -1834,6 +1843,29 @@ function AdminPaymentsPageInner() {
     const e = (selectedAcc.email || "").toLowerCase();
     return allRegistrations.filter((r) => (r.parentInfo?.email || "").toLowerCase() === e);
   }, [selectedAcc, allRegistrations]);
+
+  const splitFamilyRegs = useMemo(() => {
+    if (!selectedReg) return [];
+    const parentEmail = String(selectedReg.parentInfo?.email || "").trim().toLowerCase();
+    const child = fullChildName(selectedReg).toLowerCase();
+    if (!parentEmail || !child) return [selectedReg];
+    return allRegistrations.filter((registration) =>
+      String(registration.parentInfo?.email || "").trim().toLowerCase() === parentEmail &&
+      fullChildName(registration).toLowerCase() === child &&
+      ["approved", "active", "reserved", "early-bird"].includes(String(registration.status))
+    );
+  }, [selectedReg, allRegistrations]);
+
+  const splitBalanceItems = splitFamilyRegs.map((registration) => {
+    const info = regInfo(registration, paidAsOf);
+    const initial = registration.status === "reserved" || registration.status === "early-bird";
+    const due = initial
+      ? Number(info.prog?.downpayment) || null
+      : info.terms?.totalPayable ?? info.terms?.balance ?? null;
+    return { registration, initial, due };
+  });
+  const knownAccountBalance = splitBalanceItems.reduce((sum, item) => sum + (item.due ?? 0), 0);
+  const hasUnknownAccountBalance = splitBalanceItems.some((item) => item.due === null);
 
   const nextRow = useMemo(() => {
     if (form.type !== "downpayment") return null;
@@ -2108,10 +2140,37 @@ function AdminPaymentsPageInner() {
     if (form.type === "registration" ? !form.registrationId : !form.accountId)
       return setManualError(form.type === "registration" ? "Please choose the registration." : "Please choose the parent account.");
     if (!amount || amount <= 0) return setManualError("Enter the amount paid (must be more than ₱0).");
-    if (amountShort > 0) return setManualError(`The amount is short by ${fmtCurrency(amountShort)}. Amount due is ${fmtCurrency(expectedNow ?? 0)}.`);
+    if (!splitFamilyPayment && amountShort > 0) return setManualError(`The amount is short by ${fmtCurrency(amountShort)}. Amount due is ${fmtCurrency(expectedNow ?? 0)}.`);
     if (!form.paidOn) return setManualError("Enter the date the parent paid.");
     if (!form.referenceNumber.trim()) return setManualError("Reference number is required (copy it from the receipt).");
     if (!receiptFiles.length) return setManualError("Please upload at least one receipt (photo or screenshot).");
+    const splitEntries = Object.entries(splitAllocations)
+      .map(([registrationId, value]) => ({ registrationId, amount: Math.round((Number(value) || 0) * 100) / 100 }))
+      .filter((entry) => entry.amount > 0);
+    const kitAmount = Math.round((Number(splitBalletKit) || 0) * 100) / 100;
+    if (splitFamilyPayment) {
+      if (!selectedReg) return setManualError("Choose a student registration before splitting this payment.");
+      const splitTotal = Math.round((splitEntries.reduce((sum, entry) => sum + entry.amount, 0) + kitAmount) * 100) / 100;
+      if (Math.abs(splitTotal - Math.round(amount * 100) / 100) > 0.01) {
+        return setManualError(`Allocations total ${fmtCurrency(splitTotal)}; the transfer is ${fmtCurrency(amount)}. Make them match exactly.`);
+      }
+      if (!form.verifyNow) return setManualError("Split family payments must be marked verified so the allocations reduce the correct balances.");
+      if (!splitEntries.length) return setManualError("Allocate part of the transfer to at least one registration balance. Add-on-only transfers can be encoded separately.");
+      for (const entry of splitEntries) {
+        const registration = splitFamilyRegs.find((item) => item.id === entry.registrationId);
+        if (!registration) return setManualError("A selected registration no longer matches this student. Clear the allocations and try again.");
+        const info = regInfo(registration, paidAsOf);
+        const isInitial = registration.status === "reserved" || registration.status === "early-bird";
+        if (isInitial) {
+          const firstDue = Number(info.prog?.downpayment) || 0;
+          if (!firstDue || entry.amount + 0.01 < firstDue) return setManualError(`Adventure ${advOf(registration)} needs at least ${fmtCurrency(firstDue)} for its first payment.`);
+        } else {
+          if (!["approved", "active"].includes(String(registration.status))) return setManualError(`Adventure ${advOf(registration)} must be approved before its balance can be paid.`);
+          const allocation = info.terms ? allocateBalancePayment(info.terms, entry.amount, false) : null;
+          if (!allocation?.ok) return setManualError(allocation?.error || `Could not calculate the Adventure ${advOf(registration)} balance.`);
+        }
+      }
+    }
     if (needsPreviousAdventureBalance && form.verifyNow && form.previousAdventureBalance.trim() !== "") {
       const previousBalance = Number(form.previousAdventureBalance);
       if (!Number.isFinite(previousBalance) || previousBalance < 0 || Math.abs(Math.round(previousBalance * 100) - previousBalance * 100) > 0.000001) {
@@ -2135,7 +2194,91 @@ function AdminPaymentsPageInner() {
     };
 
     setManualSaving(true);
+    let splitSavedCount = 0;
     try {
+      if (splitFamilyPayment) {
+        const familyPaymentId = `family-${crypto.randomUUID()}`;
+        const savedReceipts: string[] = [];
+        for (const entry of splitEntries) {
+          const registration = splitFamilyRegs.find((item) => item.id === entry.registrationId);
+          if (!registration) throw new Error("A selected registration is no longer available. Refresh and try again.");
+          const info = regInfo(registration, paidAsOf);
+          const isInitialPayment = registration.status === "reserved" || registration.status === "early-bird";
+          let response: any;
+          if (isInitialPayment) {
+            const base = Number(info.prog?.downpayment) || 0;
+            if (!base) throw new Error(`The Adventure ${advOf(registration)} rate could not be found for ${fullChildName(registration)}.`);
+            response = await postJson(`/api/registrations/${registration.id}/payment`, "POST", {
+              paymentMethod: form.paymentMethod,
+              receiptBase64: receipt,
+              receiptBase64List: receiptFiles.map((item) => item.data),
+              uniformOrdered: false,
+              lanyardOrdered: false,
+              welcomeKitOrdered: false,
+              recitalKitOrdered: false,
+              isNewFamily: false,
+              paymentType: "downpayment",
+              amountDue: base,
+              amountPaid: entry.amount,
+              creditBalance: Math.max(0, Math.round((entry.amount - base) * 100) / 100),
+              referenceNumber: form.referenceNumber.trim(),
+              paidOn: adminFields.submittedAt,
+              ...adminFields,
+              familyPaymentId,
+            });
+            if (!response.ok) throw new Error(response.error || `Could not record Adventure ${advOf(registration)} payment.`);
+            splitSavedCount += 1;
+            const approved = await postJson(`/api/registrations/${registration.id}/approve`, "POST", {
+              adminNote: [adminFields.adminNote, `Allocated from family transfer ${familyPaymentId}.`].filter(Boolean).join(" · "),
+              ...ADMIN_ACTOR,
+            });
+            if (!approved.ok) throw new Error(`Adventure ${advOf(registration)} payment saved, but approval failed. Use the registration list to verify it before continuing.`);
+          } else {
+            const terms = info.terms;
+            if (!terms || terms.totalPayable == null || terms.balance == null) {
+              throw new Error(`The current balance for Adventure ${advOf(registration)} could not be calculated.`);
+            }
+            response = await postJson(`/api/registrations/${registration.id}/balance-payment`, "POST", {
+              paymentMethod: form.paymentMethod,
+              receiptBase64: receipt,
+              receiptBase64List: receiptFiles.map((item) => item.data),
+              referenceNumber: form.referenceNumber.trim(),
+              amountPaid: entry.amount,
+              paidOn: adminFields.submittedAt,
+              adminNote: [adminFields.adminNote, `Allocated from family transfer ${familyPaymentId}.`].filter(Boolean).join(" · "),
+              waiveInterest: false,
+              expectedTotalPayable: terms.totalPayable,
+              expectedBalance: terms.balance,
+              expectedInterest: terms.interest || 0,
+              expectedPaidVerified: Number(registration.amountPaid || registration.amountDue || 0),
+              familyPaymentId,
+              ...ADMIN_ACTOR,
+            });
+            if (!response.ok) throw new Error(response.error || `Could not record Adventure ${advOf(registration)} balance payment.`);
+            splitSavedCount += 1;
+          }
+          const urls = response.data?.receiptUrls || (response.data?.receiptUrl ? [response.data.receiptUrl] : []);
+          savedReceipts.push(...urls);
+        }
+
+        if (kitAmount > 0) {
+          const response = await postJson(`/api/registrations/${selectedReg!.id}/separate-charge`, "POST", {
+            chargeType: "ballet-recital-kit",
+            amount: kitAmount,
+            paymentMethod: form.paymentMethod,
+            referenceNumber: form.referenceNumber.trim(),
+            paidOn: adminFields.submittedAt,
+            receiptUrls: savedReceipts,
+            familyPaymentId,
+            adminNote: adminFields.adminNote,
+            ...ADMIN_ACTOR,
+          });
+          if (!response.ok) throw new Error(response.error || "Tuition allocations were saved, but the Ballet kit charge could not be recorded.");
+          splitSavedCount += 1;
+        }
+        window.location.reload();
+        return;
+      }
       let balanceResult: any | null = null; // what the server stored for a balance payment
       let approveEmailed = false; // the approve route already emailed the parent ("Officially Registered")
 
@@ -2240,8 +2383,10 @@ function AdminPaymentsPageInner() {
         }
       }
       window.location.reload();
-    } catch {
-      setManualError("Network error. Please try again.");
+    } catch (error) {
+      setManualError(splitSavedCount > 0
+        ? `Only part of this split transfer was recorded (${splitSavedCount} allocation${splitSavedCount === 1 ? "" : "s"}). Do not resubmit the full transfer; check the family ledger and finish the missing allocation separately. ${error instanceof Error ? error.message : ""}`
+        : error instanceof Error ? error.message : "Network error. Please try again.");
     } finally {
       setManualSaving(false);
     }
@@ -2296,6 +2441,25 @@ function AdminPaymentsPageInner() {
           amount: bp.amountPaid, verified: bp.verified, rejected: false,
           regId: r.id, child: fullChildName(r), advNum,
           item: { uid: r.id, acc: regAcc, payment: bp, type: "registration", seq: i + 2, seqTotal: total },
+        });
+      });
+      (Array.isArray((r as any).separateCharges) ? (r as any).separateCharges : []).forEach((charge: any) => {
+        const payment: Payment = {
+          id: `charge-${charge.id}`,
+          amountPaid: Number(charge.amount) || 0,
+          paymentMethod: charge.paymentMethod || "",
+          referenceNumber: charge.referenceNumber || "",
+          receiptUrls: Array.isArray(charge.receiptUrls) ? charge.receiptUrls : undefined,
+          submittedAt: new Date(charge.paidOn || charge.recordedAt || 0).toISOString(),
+          verified: charge.verified === true,
+          rejected: false,
+        };
+        rows.push({
+          key: `charge-${charge.id}`, kind: "registration", label: charge.label || "Separate program charge",
+          date: payment.submittedAt, method: payment.paymentMethod, ref: payment.referenceNumber,
+          amount: payment.amountPaid, verified: payment.verified, rejected: false,
+          regId: r.id, child: fullChildName(r), advNum: null, separateCharge: true,
+          item: { uid: r.id, acc: regAcc, payment, type: "registration" },
         });
       });
     });
@@ -3038,12 +3202,13 @@ function AdminPaymentsPageInner() {
                     const lc = l.verified ? "#15803d" : l.rejected ? "#b91c1c" : "#b45309";
                     const isThis = l.key === currentLedgerKey;
                     return (
-                      <div key={l.key} className={`payment-ledger-grid${isThis ? "" : " ledger-row"}`} title={isThis ? "You are viewing this payment" : "Click to view this payment"} onClick={() => { if (!isThis) openDetail(l.item); }} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr 1fr 0.9fr 1fr", padding: "10px 14px", borderTop: "1px solid #f1f5f9", fontSize: "12px", color: "#334155", fontWeight: 600, background: isThis ? "#fffbeb" : "white", boxShadow: isThis ? "inset 3px 0 0 #f59e0b" : "none", cursor: isThis ? "default" : "pointer" }}>
+                      <div key={l.key} className={`payment-ledger-grid${isThis || l.separateCharge ? "" : " ledger-row"}`} title={l.separateCharge ? "Separate program charge" : isThis ? "You are viewing this payment" : "Click to view this payment"} onClick={() => { if (!isThis && !l.separateCharge) openDetail(l.item); }} style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr 1fr 0.9fr 1fr", padding: "10px 14px", borderTop: "1px solid #f1f5f9", fontSize: "12px", color: "#334155", fontWeight: 600, background: isThis ? "#fffbeb" : "white", boxShadow: isThis ? "inset 3px 0 0 #f59e0b" : "none", cursor: isThis || l.separateCharge ? "default" : "pointer" }}>
                         <div>
                           {l.label}
                           <div style={{ marginTop: "3px", display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center" }}>
                             {l.child && <span style={{ fontSize: "11px", color: "#94a3b8", fontWeight: 600 }}>{l.child}</span>}
                             {adv != null && <span style={advTagStyle(adv, tl.curNum)}>{advNumBadge(adv, tl.curNum).short}</span>}
+                            {l.separateCharge && l.item.payment.receiptUrls?.[0] && <a href={l.item.payment.receiptUrls[0]} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} style={{ fontSize: "11px", color: "#0050d5", fontWeight: 700 }}>View receipt</a>}
                             {isThis && <span style={tagStyle("#fef3c7", "#92400e")}>◀ THIS PAYMENT</span>}
                           </div>
                         </div>
@@ -3178,7 +3343,7 @@ function AdminPaymentsPageInner() {
                     <span style={label}>Payment type</span>
                     <select
                       value={form.type}
-                      onChange={(e) => { setF({ type: e.target.value as PaymentKind, accountId: "", registrationId: "", amountPaid: ocrAmountText, waiveInterest: false }); setParentFilter(""); }}
+                      onChange={(e) => { setF({ type: e.target.value as PaymentKind, accountId: "", registrationId: "", amountPaid: ocrAmountText, waiveInterest: false }); setParentFilter(""); setSplitFamilyPayment(false); setSplitAllocations({}); setSplitBalletKit(""); }}
                       style={input}
                     >
                       <option value="registration">Registration Payment (1st payment or balance)</option>
@@ -3202,6 +3367,8 @@ function AdminPaymentsPageInner() {
                             onClick={() => {
                               setManualAdventureMode(mode);
                               setF({ registrationId: "", amountPaid: ocrAmountText, previousAdventureBalance: "" });
+                              setSplitAllocations({});
+                              setSplitBalletKit("");
                             }}
                             style={{ flex: 1, padding: "9px 10px", border: "none", borderRadius: "9px", background: manualAdventureMode === mode ? "white" : "transparent", color: manualAdventureMode === mode ? "#0033a0" : "#64748b", fontSize: "12px", fontWeight: 800, boxShadow: manualAdventureMode === mode ? "0 1px 3px rgba(15,23,42,0.12)" : "none", cursor: "pointer" }}
                           >
@@ -3223,7 +3390,7 @@ function AdminPaymentsPageInner() {
                           value={parentFilter}
                           onChange={(e) => {
                             setParentFilter(e.target.value);
-                            if (form.registrationId) setF({ registrationId: "", previousAdventureBalance: "" });
+                            if (form.registrationId) { setF({ registrationId: "", previousAdventureBalance: "" }); setSplitAllocations({}); setSplitBalletKit(""); }
                           }}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" && showRegistrationSuggestions && registrationOptions[0]) {
@@ -3235,6 +3402,8 @@ function AdminPaymentsPageInner() {
                                 waiveInterest: false,
                                 previousAdventureBalance: typeof chosen.previousAdventureBalance === "number" ? String(chosen.previousAdventureBalance) : "",
                               });
+                              setSplitAllocations({});
+                              setSplitBalletKit("");
                               setParentFilter(fullChildName(chosen));
                             }
                           }}
@@ -3322,8 +3491,77 @@ function AdminPaymentsPageInner() {
                     </div>
                   )}
 
+                  {selectedReg && (
+                    <label style={{ ...checkRow(splitFamilyPayment), marginBottom: "14px" }}>
+                      <input type="checkbox" checked={splitFamilyPayment} onChange={(event) => {
+                        setSplitFamilyPayment(event.target.checked);
+                        setSplitAllocations({});
+                        setSplitBalletKit("");
+                        setManualError("");
+                      }} style={{ marginTop: "2px" }} />
+                      <span>
+                        Split one family transfer
+                        <span style={{ display: "block", fontWeight: 500, color: "#64748b", fontSize: "12px" }}>
+                          Allocate the transfer to this child&apos;s separate Adventure balances and optional Ballet kit charge.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+
+                  {splitFamilyPayment && selectedReg && (
+                    <div style={{ ...card, borderColor: "#bfdbfe", background: "#eff6ff" }}>
+                      <span style={label}>Transfer allocation · {fullChildName(selectedReg)}</span>
+                      <div style={{ margin: "8px 0 4px", padding: "12px", border: "1px solid #bfdbfe", borderRadius: "11px", background: "white" }}>
+                        <div style={{ ...row, paddingTop: 0, fontWeight: 800, color: "#002f76" }}>
+                          <span>Child account balance</span>
+                          <span>{hasUnknownAccountBalance ? "Partially unavailable" : fmtCurrency(knownAccountBalance)}</span>
+                        </div>
+                        <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px" }}>
+                          Total due across this child&apos;s active Adventure registrations, as of the payment date.
+                          {hasUnknownAccountBalance && ` Known balances total ${fmtCurrency(knownAccountBalance)}; check rows marked Balance unavailable.`}
+                        </div>
+                      </div>
+                      {splitBalanceItems.map(({ registration, initial, due }) => {
+                        const allocation = Number(splitAllocations[registration.id]) || 0;
+                        return (
+                          <div key={registration.id} style={{ padding: "10px 0", borderTop: "1px solid #dbeafe" }}>
+                            <div style={{ ...row, paddingTop: 0 }}>
+                              <span>{registration.program} · Adventure {advOf(registration)}{initial ? " · first payment" : " · balance"}</span>
+                              <span style={muted}>{due != null ? `Due ${fmtCurrency(due)}` : "Balance unavailable"}</span>
+                            </div>
+                            <input
+                              type="number" min="0" step="0.01" inputMode="decimal"
+                              aria-label={`Adventure ${advOf(registration)} payment allocation`}
+                              value={splitAllocations[registration.id] || ""}
+                              onChange={(event) => setSplitAllocations((current) => ({ ...current, [registration.id]: event.target.value }))}
+                              placeholder="Tuition amount allocated"
+                              style={input}
+                            />
+                            {initial && allocation > 0 && due != null && allocation + 0.01 < due && (
+                              <div style={{ marginTop: "4px", fontSize: "11px", color: "#b91c1c" }}>First payment allocation is below the required downpayment.</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {selectedReg && (
+                        <div style={{ paddingTop: "10px", borderTop: "1px solid #dbeafe" }}>
+                          <span style={label}>Ballet Main Recital Kit · separate charge</span>
+                          <input type="number" min="0" step="0.01" inputMode="decimal" value={splitBalletKit} onChange={(event) => setSplitBalletKit(event.target.value)} placeholder="0.00" style={input} />
+                          <div style={{ marginTop: "4px", fontSize: "11px", color: "#64748b" }}>Tracked separately; it does not reduce any tuition balance.</div>
+                        </div>
+                      )}
+                      <div style={{ ...row, borderTop: "1px dashed #93c5fd", marginTop: "8px", paddingTop: "10px", fontWeight: 800 }}>
+                        <span>Allocated total</span>
+                        <span>{fmtCurrency(Math.round((Object.values(splitAllocations).reduce((sum, value) => sum + (Number(value) || 0), 0) + (Number(splitBalletKit) || 0)) * 100) / 100)}</span>
+                      </div>
+                      {Math.abs(Math.round((Object.values(splitAllocations).reduce((sum, value) => sum + (Number(value) || 0), 0) + (Number(splitBalletKit) || 0)) * 100) / 100 - (Number(form.amountPaid) || 0)) > 0.01 && (
+                        <div style={{ marginTop: "4px", color: "#b91c1c", fontSize: "11px", fontWeight: 700 }}>Allocation total must match Amount paid.</div>
+                      )}
+                    </div>
+                  )}
+
                   {/* First payment: same options as the parent's payment page */}
-                  {initialFlow && regCalc && prog && (
+                  {!splitFamilyPayment && initialFlow && regCalc && prog && (
                     <>
                       <div style={field}>
                         <span style={label}>Payment option</span>
@@ -3389,7 +3627,7 @@ function AdminPaymentsPageInner() {
                   )}
 
                   {/* Registration that already has a payment: show what's left */}
-                  {selectedReg && !initialFlow && (
+                  {!splitFamilyPayment && selectedReg && !initialFlow && (
                     <>
                       <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "10px" }}>
                         This registration already has a payment on file, so this will be recorded as a follow-up payment on its remaining balance.
@@ -3459,7 +3697,7 @@ function AdminPaymentsPageInner() {
                       )}
                     </div>
                   )}
-                  {settleAlloc && settleDue != null && (
+                  {!splitFamilyPayment && settleAlloc && settleDue != null && (
                     <div style={{ fontSize: "12px", fontWeight: 700, marginBottom: "8px", padding: "8px 10px", borderRadius: "10px", background: !settleAlloc.ok ? "#fef2f2" : settleAlloc.balanceAfter === 0 ? "#f0fdf4" : "#fffbeb", color: !settleAlloc.ok ? "#b91c1c" : settleAlloc.balanceAfter === 0 ? "#15803d" : "#b45309" }}>
                       {settleAlloc.ok ? (
                         <>
@@ -3472,7 +3710,7 @@ function AdminPaymentsPageInner() {
                       )}
                     </div>
                   )}
-                  {waivable && followTerms && (
+                  {!splitFamilyPayment && waivable && followTerms && (
                     <label style={{ display: "flex", gap: "8px", alignItems: "flex-start", fontSize: "12px", color: "#334155", fontWeight: 600, cursor: "pointer", marginBottom: "10px" }}>
                       <input type="checkbox" checked={form.waiveInterest} onChange={(e) => setF({ waiveInterest: e.target.checked })} style={{ marginTop: "2px" }} />
                       <span>
@@ -3483,19 +3721,19 @@ function AdminPaymentsPageInner() {
                       </span>
                     </label>
                   )}
-                  {autoWaiveInterest && followTerms && (
+                  {!splitFamilyPayment && autoWaiveInterest && followTerms && (
                     <div style={{ fontSize: "12px", fontWeight: 700, marginBottom: "8px", padding: "8px 10px", borderRadius: "10px", background: "#f0fdf4", color: "#15803d" }}>
                       ✓ Paid on {fmtDate(form.paidOn)}{followTerms.interestStart ? `, before interest started on ${fmtDate(followTerms.interestStart)}` : ""}.
                       The {fmtCurrency(lateInterest)} interest that built up since then is not charged (waived automatically and noted in the audit log).
                     </div>
                   )}
-                  {amountShort > 0 && (
+                  {!splitFamilyPayment && amountShort > 0 && (
                     <div style={{ fontSize: "12px", fontWeight: 700, color: "#b91c1c", marginBottom: "6px" }}>Short by {fmtCurrency(amountShort)}</div>
                   )}
-                  {creditBalance > 0 && (
+                  {!splitFamilyPayment && creditBalance > 0 && (
                     <div style={{ fontSize: "12px", fontWeight: 700, color: "#15803d", marginBottom: "6px" }}>Overpaid by {fmtCurrency(creditBalance)} (recorded as credit balance)</div>
                   )}
-                  {landsIn && (
+                  {!splitFamilyPayment && landsIn && (
                     <div style={{ fontSize: "11px", marginBottom: "14px", color: "#15803d" }}>
                       Will appear under: {landsIn}
                     </div>
@@ -3572,7 +3810,7 @@ function AdminPaymentsPageInner() {
                     );
                   })()}
 
-                  {needsPreviousAdventureBalance && (
+                  {!splitFamilyPayment && needsPreviousAdventureBalance && (
                     <div style={{ ...field, padding: "12px", borderRadius: "12px", background: "#fff7ed", border: "1px solid #fed7aa" }}>
                       <label htmlFor="manual-previous-adventure-balance" style={{ ...label, color: "#9a3412" }}>
                         Previous adventure unpaid balance (₱) · optional
@@ -3605,11 +3843,11 @@ function AdminPaymentsPageInner() {
                     </div>
                   ) : (
                     <label style={{ display: "flex", gap: "8px", alignItems: "flex-start", fontSize: "12px", color: "#334155", fontWeight: 600, cursor: "pointer" }}>
-                      <input type="checkbox" checked={form.verifyNow} onChange={(e) => setF({ verifyNow: e.target.checked })} style={{ marginTop: "2px" }} />
+                      <input type="checkbox" checked={form.verifyNow} disabled={splitFamilyPayment} onChange={(e) => setF({ verifyNow: e.target.checked })} style={{ marginTop: "2px" }} />
                       <span>
                         Mark as verified right away
                         <span style={{ display: "block", fontWeight: 500, color: "#94a3b8", marginTop: "2px" }}>
-                          Uncheck to send it to the Pending list for review.
+                          {splitFamilyPayment ? "Required for a split transfer so each allocation is applied immediately." : "Uncheck to send it to the Pending list for review."}
                         </span>
                       </span>
                     </label>

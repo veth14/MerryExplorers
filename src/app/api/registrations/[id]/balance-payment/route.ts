@@ -67,6 +67,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             expectedBalance,
             expectedInterest,
             expectedPaidVerified,
+            familyPaymentId,
             actorUid,
             actorName,
         } = body;
@@ -108,6 +109,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (!reg) {
             return NextResponse.json({ error: "Registration not found" }, { status: 404 });
         }
+        if (typeof familyPaymentId === "string" && familyPaymentId && (reg.balancePayments || []).some((payment: any) => payment?.familyPaymentId === familyPaymentId)) {
+            return NextResponse.json({ error: "This registration allocation was already saved for the family transfer." }, { status: 409 });
+        }
         if (!SETTLEABLE_STATUSES.includes(reg.status)) {
             return NextResponse.json({ error: statusMessage(String(reg.status)) }, { status: 409 });
         }
@@ -119,7 +123,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         }
 
         // Reject a reused reference across all Adventures and payment types before uploading the receipt.
-        if (await hasDuplicatePaymentReference(db, reference)) {
+        if (await hasDuplicatePaymentReference(db, reference, undefined, typeof familyPaymentId === "string" ? familyPaymentId : undefined)) {
             return NextResponse.json(
                 { error: "This reference number has already been used for another payment. Please check the receipt and enter the correct one." },
                 { status: 409 }
@@ -237,6 +241,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             recordedAt: now,
             verified: true, // the admin has the receipt in hand
             encodedByAdmin: true,
+            ...(typeof familyPaymentId === "string" && familyPaymentId ? { familyPaymentId } : {}),
             encodedBy: { uid: actorUid || null, name: actorName || "Admin" }, // NOTE: from the request body, not verified
             adminNote: String(adminNote ?? "").trim(),
             balanceBefore: alloc.balanceBefore,

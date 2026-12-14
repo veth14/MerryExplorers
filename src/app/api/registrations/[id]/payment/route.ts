@@ -46,6 +46,7 @@ export async function POST(
       paidOn,
       paymentDate,
       submittedAt: clientSubmittedAt,
+      familyPaymentId,
     } = data;
 
     const receiptInputs = Array.isArray(receiptBase64List)
@@ -65,9 +66,12 @@ export async function POST(
     if (!registration) {
       return NextResponse.json({ error: "Registration not found" }, { status: 404 });
     }
-
     const adminAuth = await requireAdmin(request);
     const isAdmin = !("response" in adminAuth);
+    const linkedFamilyPaymentId = isAdmin && typeof familyPaymentId === "string" ? familyPaymentId.trim() : "";
+    if (linkedFamilyPaymentId && registration.familyPaymentId === linkedFamilyPaymentId) {
+      return NextResponse.json({ error: "This registration allocation was already saved for the family transfer." }, { status: 409 });
+    }
     if (!isAdmin && receiptInputs.length > 1) {
       return NextResponse.json({ error: "Multiple receipts can only be uploaded by an admin." }, { status: 403 });
     }
@@ -75,7 +79,7 @@ export async function POST(
       return NextResponse.json({ error: "Upload up to 4 valid receipt files with a combined size under 3.8 MB." }, { status: 413 });
     }
 
-    if (await hasDuplicatePaymentReference(db, referenceNumber, id)) {
+    if (await hasDuplicatePaymentReference(db, referenceNumber, id, linkedFamilyPaymentId || undefined)) {
       return NextResponse.json({ error: "This reference number has already been used for another payment. Please check your receipt and submit the correct one." }, { status: 409 });
     }
 
@@ -274,6 +278,7 @@ export async function POST(
           amountPaid,
           creditBalance,
           referenceNumber,
+          ...(linkedFamilyPaymentId ? { familyPaymentId: linkedFamilyPaymentId } : {}),
           receiptUrl,
           receiptPublicId,
           receiptUrls,
@@ -518,7 +523,7 @@ export async function POST(
       });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, receiptUrl, receiptUrls });
   } catch (error: any) {
     console.error("[payment POST] Error:", error);
     return NextResponse.json({ error: error.message || "Failed to process payment" }, { status: 500 });

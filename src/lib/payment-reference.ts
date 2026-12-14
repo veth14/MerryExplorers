@@ -9,7 +9,8 @@ const normalizeReference = (value: unknown) => String(value ?? "").trim().toLowe
 export async function hasDuplicatePaymentReference(
   db: Db,
   value: unknown,
-  excludeRegistrationId?: string | ObjectId
+  excludeRegistrationId?: string | ObjectId,
+  familyPaymentId?: string
 ): Promise<boolean> {
   const reference = normalizeReference(value);
   if (reference.length < 4) return false;
@@ -20,6 +21,7 @@ export async function hasDuplicatePaymentReference(
     $or: [
       { referenceNumber: referencePattern },
       { "balancePayments.referenceNumber": referencePattern },
+      { "separateCharges.referenceNumber": referencePattern },
       { "sessionPayments.referenceNumber": referencePattern },
       { "renewalStatus.downpayment.referenceNumber": referencePattern },
     ],
@@ -30,8 +32,21 @@ export async function hasDuplicatePaymentReference(
     regQuery._id = { $ne: new ObjectId(excludeRegistrationId) };
   }
 
+  const registrationMatches = await db.collection("student_registrations").find(regQuery, {
+    projection: { familyPaymentId: 1, referenceNumber: 1, balancePayments: 1, separateCharges: 1, sessionPayments: 1, renewalStatus: 1 },
+  }).toArray();
+  const hasRegistrationDuplicate = registrationMatches.some((registration: any) => {
+    const sameTopLevelRef = referencePattern.test(String(registration.referenceNumber || ""));
+    if (sameTopLevelRef && !(familyPaymentId && registration.familyPaymentId === familyPaymentId)) return true;
+    return (registration.balancePayments || []).some((payment: any) =>
+      referencePattern.test(String(payment.referenceNumber || "")) && !(familyPaymentId && payment.familyPaymentId === familyPaymentId)
+    ) || (registration.separateCharges || []).some((charge: any) =>
+      referencePattern.test(String(charge.referenceNumber || "")) && !(familyPaymentId && charge.familyPaymentId === familyPaymentId)
+    ) || (registration.sessionPayments || []).some((payment: any) => referencePattern.test(String(payment.referenceNumber || "")))
+      || referencePattern.test(String(registration.renewalStatus?.downpayment?.referenceNumber || ""));
+  });
   const matches = await Promise.all([
-    db.collection("student_registrations").findOne(regQuery, { projection: { _id: 1 } }),
+    Promise.resolve(hasRegistrationDuplicate),
     db.collection("parent_accounts").findOne(paymentReferenceQuery, { projection: { _id: 1 } }),
     db.collection("accounts").findOne(paymentReferenceQuery, { projection: { _id: 1 } }),
     db.collection("event_passes").findOne(
