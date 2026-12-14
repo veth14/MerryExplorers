@@ -198,7 +198,7 @@ export async function POST(request: Request) {
               emergencyContact,
               updatedAt: now,
             },
-            $push: { mergeHistory: mergeAudit },
+            $push: { mergeHistory: mergeAudit } as any,
           },
         ),
       db
@@ -212,7 +212,7 @@ export async function POST(request: Request) {
               emergencyContact,
               updatedAt: now,
             },
-            $push: { mergeHistory: mergeAudit },
+            $push: { mergeHistory: mergeAudit } as any,
           },
         ),
     ]);
