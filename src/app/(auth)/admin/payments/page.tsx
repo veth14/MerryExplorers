@@ -3689,8 +3689,16 @@ function AdminPaymentsPageInner() {
                           Adventure balances plus the separate Ballet kit charge.
                         </div>
                         {!hasUnknownAccountBalance && splitTotalDue > 0 && (
-                          <button type="button" onClick={() => setF({ amountPaid: splitTotalDue.toFixed(2) })} style={useBtn}>
-                            Use {fmtCurrency(splitTotalDue)} as amount paid
+                          <button type="button" onClick={() => {
+                            const fullAllocations = Object.fromEntries(
+                              splitBalanceItems
+                                .filter((item) => item.due != null && item.due > 0)
+                                .map((item) => [item.registration.id, item.due!.toFixed(2)])
+                            );
+                            setSplitAllocations(fullAllocations);
+                            setF({ amountPaid: splitTotalDue.toFixed(2) });
+                          }} style={useBtn}>
+                            Allocate all balances and use {fmtCurrency(splitTotalDue)} as amount paid
                           </button>
                         )}
                       </div>
