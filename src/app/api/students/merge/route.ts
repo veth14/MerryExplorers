@@ -181,7 +181,31 @@ export async function POST(request: Request) {
       .map((id) => new ObjectId(id));
     const studentObjectIds = objectIds;
 
-    const [studentUpdate, registrationUpdate] = await Promise.all([
+    const eventPassContactFields: Record<string, unknown> = {};
+    if (parentInfo.name) eventPassContactFields["familyClaim.matchedParentName"] = parentInfo.name;
+    if (parentInfo.email) eventPassContactFields.buyerEmail = parentInfo.email;
+    if (parentInfo.phone) eventPassContactFields.buyerContactNumber = parentInfo.phone;
+    const eventPassUpdateStage: Record<string, unknown> = {
+      ...eventPassContactFields,
+      updatedAt: now,
+    };
+    if (parentInfo.name) {
+      eventPassUpdateStage.attendees = {
+        $map: {
+          input: { $ifNull: ["$attendees", []] },
+          as: "attendee",
+          in: {
+            $cond: [
+              { $eq: ["$$attendee.role", "guardian"] },
+              { $mergeObjects: ["$$attendee", { fullName: parentInfo.name }] },
+              "$$attendee",
+            ],
+          },
+        },
+      };
+    }
+
+    const [studentUpdate, registrationUpdate, eventPassUpdate] = await Promise.all([
       db
         .collection("students")
         .updateMany(
@@ -215,6 +239,12 @@ export async function POST(request: Request) {
             $push: { mergeHistory: mergeAudit } as any,
           },
         ),
+      registrationObjectIds.length && Object.keys(eventPassContactFields).length
+        ? db.collection("event_passes").updateMany(
+            { "familyClaim.matchedRegistrationId": { $in: [...registrationIds] } },
+            [{ $set: eventPassUpdateStage }],
+          )
+        : Promise.resolve({ modifiedCount: 0 }),
     ]);
 
     return NextResponse.json({
@@ -223,6 +253,7 @@ export async function POST(request: Request) {
         "Student records merged. Enrollment and payment history were preserved.",
       updatedStudentRecords: studentUpdate.modifiedCount,
       updatedRegistrationRecords: registrationUpdate.modifiedCount,
+      updatedEventPassRecords: eventPassUpdate.modifiedCount,
     });
   } catch (error: any) {
     console.error("[students merge]", error);

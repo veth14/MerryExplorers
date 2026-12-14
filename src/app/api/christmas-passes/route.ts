@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { ObjectId } from "mongodb";
 import { NextResponse } from "next/server";
 import { v2 as cloudinary } from "cloudinary";
 import { connectToDatabase } from "@/lib/mongodb";
@@ -285,6 +286,63 @@ export async function GET(request: Request) {
       ]);
 
       const enrolledFamilies = buildLatestEnrolledFamilies(enrolledStudents, enrolledRegs);
+
+      // Older event-pass orders keep a contact snapshot from purchase time. Refresh
+      // linked orders from their current registration so merged parent details show
+      // consistently in the admin ticket view and future confirmation emails.
+      const linkedRegistrationIds = [...new Set(
+        allOrders
+          .map((order: any) => String(order.familyClaim?.matchedRegistrationId || ""))
+          .filter((id: string) => ObjectId.isValid(id))
+      )];
+      if (linkedRegistrationIds.length) {
+        const linkedRegistrations = await db.collection("student_registrations")
+          .find(
+            { _id: { $in: linkedRegistrationIds.map((id) => new ObjectId(id)) } },
+            { projection: { parentInfo: 1 } }
+          )
+          .toArray();
+        const parentByRegistrationId = new Map(linkedRegistrations.map((registration: any) => [
+          registration._id.toString(), registration.parentInfo || {},
+        ]));
+
+        for (const order of allOrders as any[]) {
+          const parent = parentByRegistrationId.get(String(order.familyClaim?.matchedRegistrationId || "")) as any;
+          if (!parent) continue;
+          const parentName = String(parent.name || "").trim();
+          const parentEmail = String(parent.email || "").trim();
+          const parentPhone = String(parent.phone || "").trim();
+          const attendees = parentName && Array.isArray(order.attendees)
+            ? order.attendees.map((attendee: any) => attendee.role === "guardian"
+              ? { ...attendee, fullName: parentName }
+              : attendee)
+            : order.attendees;
+          const changed =
+            (parentName && order.familyClaim?.matchedParentName !== parentName) ||
+            (parentEmail && order.buyerEmail !== parentEmail) ||
+            (parentPhone && order.buyerContactNumber !== parentPhone) ||
+            (parentName && JSON.stringify(order.attendees) !== JSON.stringify(attendees));
+          if (!changed) continue;
+
+          const set: Record<string, unknown> = { updatedAt: new Date() };
+          if (parentName) {
+            set["familyClaim.matchedParentName"] = parentName;
+            set.attendees = attendees;
+            order.familyClaim = { ...order.familyClaim, matchedParentName: parentName };
+            order.attendees = attendees;
+          }
+          if (parentEmail) {
+            set.buyerEmail = parentEmail;
+            order.buyerEmail = parentEmail;
+          }
+          if (parentPhone) {
+            set.buyerContactNumber = parentPhone;
+            order.buyerContactNumber = parentPhone;
+          }
+          order.updatedAt = set.updatedAt;
+          await db.collection("event_passes").updateOne({ _id: order._id }, { $set: set });
+        }
+      }
 
       // Lazily ensure verified orders always carry a ticketToken
       for (const o of allOrders) {
