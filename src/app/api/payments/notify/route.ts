@@ -22,6 +22,62 @@ type Settlement = {
     creditAdded: number;
 };
 
+type FamilyTransferSummary = {
+    allocations: Array<{ label: string; amount: number; note?: string }>;
+};
+
+function buildFamilyTransferEmailHtml(p: {
+    parentName: string;
+    childName: string;
+    paymentLabel: string;
+    amountPaid: number;
+    paymentMethod: string;
+    referenceNumber: string;
+    paidOn: Date;
+    summary: FamilyTransferSummary;
+}): string {
+    const paidDate = p.paidOn && !isNaN(p.paidOn.getTime()) ? p.paidOn : new Date();
+    const paidOnStr = paidDate.toLocaleDateString("en-US", {
+        month: "long", day: "numeric", year: "numeric", timeZone: "Asia/Manila",
+    });
+    const allocations = p.summary.allocations.map((item) => `
+      <tr>
+        <td style="padding:12px 16px;color:#334155;font-weight:700;border-bottom:1px solid #e2eaf8;">${esc(item.label)}${item.note ? `<div style="margin-top:4px;color:#64748b;font-size:12px;font-weight:400;line-height:1.5;">${esc(item.note)}</div>` : ""}</td>
+        <td style="padding:12px 16px;text-align:right;color:#0033A0;font-weight:800;white-space:nowrap;border-bottom:1px solid #e2eaf8;">${peso(item.amount)}</td>
+      </tr>`).join("");
+
+    return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Family Payment Received — Merry Explorers</title></head>
+<body style="margin:0;padding:0;background:#f0f6ff;font-family:'Segoe UI',Arial,sans-serif;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f0f6ff;padding:32px 16px;"><tr><td align="center">
+  <table width="100%" style="max-width:600px;background:#fff;border-radius:24px;overflow:hidden;box-shadow:0 8px 40px rgba(0,51,160,.10);">
+    <tr><td style="background:linear-gradient(135deg,#0033A0 0%,#0055cc 60%,#1a75ff 100%);padding:32px 36px;text-align:center;">
+      <p style="margin:0 0 8px;font-size:11px;font-weight:800;letter-spacing:.16em;color:rgba(255,255,255,.7);text-transform:uppercase;">Merry Explorers Playgroup</p>
+      <h1 style="margin:0;font-size:26px;font-weight:900;color:#fff;">✅ Family Payment Received</h1>
+      <p style="margin:8px 0 0;font-size:14px;color:rgba(255,255,255,.85);">${esc(p.paymentLabel)}</p>
+    </td></tr>
+    <tr><td style="background:#FFC107;padding:12px 36px;text-align:center;"><p style="margin:0;font-size:15px;font-weight:900;color:#003399;">Total received: ${peso(p.amountPaid)}</p></td></tr>
+    <tr><td style="padding:32px 36px;">
+      <p style="margin:0 0 12px;font-size:15px;color:#1a2e6b;font-weight:700;">Hello, ${esc(p.parentName || "there")}! 👋</p>
+      <p style="margin:0 0 20px;font-size:14px;color:#475569;line-height:1.7;">We have received and verified this family transfer. It has been allocated across the items below. Please keep this email for your records.</p>
+      <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2eaf8;border-radius:12px;overflow:hidden;font-size:14px;">
+        <tr style="background:#f8faff;"><td style="padding:10px 16px;color:#94a3b8;font-weight:600;">Student</td><td style="padding:10px 16px;text-align:right;color:#334155;font-weight:700;">${esc(p.childName || "—")}</td></tr>
+        <tr><td style="padding:10px 16px;color:#94a3b8;font-weight:600;">Payment method</td><td style="padding:10px 16px;text-align:right;color:#334155;font-weight:700;">${esc(METHOD_LABELS[p.paymentMethod] || p.paymentMethod.toUpperCase() || "—")}</td></tr>
+        <tr style="background:#f8faff;"><td style="padding:10px 16px;color:#94a3b8;font-weight:600;">Reference no.</td><td style="padding:10px 16px;text-align:right;color:#334155;font-weight:700;">${esc(p.referenceNumber || "—")}</td></tr>
+        <tr><td style="padding:10px 16px;color:#94a3b8;font-weight:600;">Date paid</td><td style="padding:10px 16px;text-align:right;color:#334155;font-weight:700;">${esc(paidOnStr)}</td></tr>
+      </table>
+      <p style="margin:24px 0 8px;font-size:11px;font-weight:800;letter-spacing:.1em;color:#0033A0;text-transform:uppercase;">Payment allocation</p>
+      <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2eaf8;border-radius:12px;overflow:hidden;font-size:14px;">${allocations}
+        <tr style="background:#f0f6ff;"><td style="padding:14px 16px;color:#0033A0;font-weight:900;">Total payment</td><td style="padding:14px 16px;text-align:right;color:#0033A0;font-weight:900;font-size:16px;">${peso(p.amountPaid)}</td></tr>
+      </table>
+      <p style="margin:24px 0 0;text-align:center;font-size:12px;color:#94a3b8;">Please contact Merry Explorers if any allocation shown above needs clarification.</p>
+    </td></tr>
+    <tr><td style="background:#f8faff;border-top:1px solid #e2eaf8;padding:20px 36px;text-align:center;"><p style="margin:0;font-size:12px;color:#64748b;">Merry Explorers Playgroup Learning Center<br/><span style="color:#94a3b8;">This is an automated message. Please do not reply to this email.</span></p></td></tr>
+  </table>
+</td></tr></table>
+</body></html>`;
+}
+
 function buildEmailHtml(p: {
     parentName: string;
     childName: string;
@@ -202,6 +258,7 @@ export async function POST(request: Request) {
             actorUid,
             actorName,
             adventureNumber,
+            familyTransferSummary,
             action,
         } = data;
 
@@ -210,11 +267,35 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Missing parent email or amount" }, { status: 400 });
         }
 
-        const emailSubject = settlement
+        const familySummary = familyTransferSummary as FamilyTransferSummary | undefined;
+        if (familySummary) {
+            const allocations = familySummary.allocations;
+            const allocatedTotal = Array.isArray(allocations)
+                ? allocations.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+                : NaN;
+            if (!Array.isArray(allocations) || !allocations.length || allocations.some((item) => !item.label || !Number.isFinite(Number(item.amount)) || Number(item.amount) < 0) || Math.abs(allocatedTotal - amount) > 0.01) {
+                return NextResponse.json({ error: "Family payment allocations must add up to the total amount received." }, { status: 400 });
+            }
+        }
+
+        const emailSubject = familySummary
+            ? `✅ Family payment received — ${peso(amount)} · Merry Explorers`
+            : settlement
             ? `✅ ${Number(remainingBalance) === 0 ? "Balance settled" : "Payment applied to your balance"} — ${peso(amount)}${adventureNumber ? ` (Adventure ${adventureNumber})` : ""} · Merry Explorers`
             : `✅ Payment received — ${peso(amount)}${adventureNumber ? ` (Adventure ${adventureNumber})` : ""} · Merry Explorers`;
 
-        const emailHtml = buildEmailHtml({
+        const emailHtml = familySummary
+            ? buildFamilyTransferEmailHtml({
+                parentName: parentName || "",
+                childName: childName || "",
+                paymentLabel: paymentLabel || "Family Transfer Payment",
+                amountPaid: amount,
+                paymentMethod: String(paymentMethod || ""),
+                referenceNumber: String(referenceNumber || ""),
+                paidOn: paidOn ? new Date(paidOn) : new Date(),
+                summary: familySummary,
+            })
+            : buildEmailHtml({
             parentName: parentName || "",
             childName: childName || "",
             programName: programName || "",
@@ -235,7 +316,7 @@ export async function POST(request: Request) {
                 }
                 : null,
             adventureNumber: adventureNumber ? Number(adventureNumber) : null,
-        });
+            });
 
         if (action === "preview") {
             return NextResponse.json({

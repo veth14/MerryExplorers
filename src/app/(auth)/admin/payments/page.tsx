@@ -2180,6 +2180,9 @@ function AdminPaymentsPageInner() {
     const kitAmount = Math.round((Number(splitBalletKit) || 0) * 100) / 100;
     if (splitFamilyPayment) {
       if (!selectedReg) return setManualError("Choose a student registration before splitting this payment.");
+      if (form.sendEmail && !String(selectedReg.parentInfo?.email || "").trim()) {
+        return setManualError("This parent has no email address on record. Add one or turn off the email confirmation before saving.");
+      }
       const splitTotal = Math.round((splitEntries.reduce((sum, entry) => sum + entry.amount, 0) + kitAmount) * 100) / 100;
       if (Math.abs(splitTotal - Math.round(amount * 100) / 100) > 0.01) {
         return setManualError(`Allocations total ${fmtCurrency(splitTotal)}; the transfer is ${fmtCurrency(amount)}. Make them match exactly.`);
@@ -2241,6 +2244,7 @@ function AdminPaymentsPageInner() {
       if (splitFamilyPayment) {
         const familyPaymentId = `family-${crypto.randomUUID()}`;
         const savedReceipts: string[] = [];
+        const emailAllocations: Array<{ label: string; amount: number; note: string }> = [];
         for (const entry of splitEntries) {
           const registration = splitFamilyRegs.find((item) => item.id === entry.registrationId);
           if (!registration) throw new Error("A selected registration is no longer available. Refresh and try again.");
@@ -2271,8 +2275,19 @@ function AdminPaymentsPageInner() {
             });
             if (!response.ok) throw new Error(response.error || `Could not record Adventure ${advOf(registration)} payment.`);
             splitSavedCount += 1;
+            const programFee = programRateFromInfo(info);
+            const remainingBalance = Math.max(0, Math.round((programFee - entry.amount) * 100) / 100);
+            const dueDateNote = info.terms?.dueDate
+              ? ` Remaining tuition balance is due on session ${BALANCE_DUE_SESSION} (${fmtDate(info.terms.dueDate)}).`
+              : "";
+            emailAllocations.push({
+              label: `Adventure ${advOf(registration)} · ${(PROGRAM_SLOTS as any)[registration.program]?.name || registration.program} — first payment`,
+              amount: entry.amount,
+              note: `First payment verified. Remaining tuition balance: ${fmtCurrency(remainingBalance)}.${dueDateNote}`,
+            });
             const approved = await postJson(`/api/registrations/${registration.id}/approve`, "POST", {
               adminNote: [adminFields.adminNote, `Allocated from family transfer ${familyPaymentId}.`].filter(Boolean).join(" · "),
+              sendEmail: false,
               ...ADMIN_ACTOR,
             });
             if (!approved.ok) throw new Error(`Adventure ${advOf(registration)} payment saved, but approval failed. Use the registration list to verify it before continuing.`);
@@ -2304,6 +2319,19 @@ function AdminPaymentsPageInner() {
             });
             if (!response.ok) throw new Error(response.error || `Could not record Adventure ${advOf(registration)} balance payment.`);
             splitSavedCount += 1;
+            const allocation = allocateBalancePayment({
+              ...terms,
+              interest: balanceItem?.interest ?? terms.interest,
+              totalPayable: balanceItem?.due ?? terms.totalPayable,
+            }, entry.amount, false);
+            const interestNote = (balanceItem?.interest ?? terms.interest) > 0
+              ? ` Interest charged: ${fmtCurrency(balanceItem?.interest ?? terms.interest)}${balanceItem?.hasInterestOverride ? ` (one-time adjustment from ${fmtCurrency(balanceItem.standardInterest)}).` : "."}`
+              : "";
+            emailAllocations.push({
+              label: `Adventure ${advOf(registration)} · ${(PROGRAM_SLOTS as any)[registration.program]?.name || registration.program} — balance payment`,
+              amount: entry.amount,
+              note: `${allocation?.balanceAfter === 0 ? "Balance settled." : `Remaining balance: ${fmtCurrency(allocation?.balanceAfter ?? 0)}.`}${interestNote}`,
+            });
           }
           const urls = response.data?.receiptUrls || (response.data?.receiptUrl ? [response.data.receiptUrl] : []);
           savedReceipts.push(...urls);
@@ -2323,6 +2351,33 @@ function AdminPaymentsPageInner() {
           });
           if (!response.ok) throw new Error(response.error || "Tuition allocations were saved, but the Ballet kit charge could not be recorded.");
           splitSavedCount += 1;
+          emailAllocations.push({
+            label: "Ballet Main Recital Kit — separate charge",
+            amount: kitAmount,
+            note: "Recorded separately; this charge does not reduce tuition balances.",
+          });
+        }
+
+        if (form.sendEmail) {
+          const email = String(selectedReg?.parentInfo?.email || "").trim();
+          const emailResult = await postJson("/api/payments/notify", "POST", {
+            to: email,
+            parentName: selectedReg?.parentInfo?.name || "",
+            childName: fullChildName(selectedReg),
+            paymentLabel: "Family Transfer Payment",
+            amountPaid: amount,
+            paymentMethod: form.paymentMethod,
+            referenceNumber: form.referenceNumber.trim(),
+            paidOn: adminFields.submittedAt,
+            targetId: selectedReg.id,
+            familyTransferSummary: { allocations: emailAllocations },
+            ...ADMIN_ACTOR,
+          });
+          if (!emailResult.ok) {
+            setManualError(emailResult.error || "Payment saved, but the family payment confirmation email could not be sent.");
+            window.setTimeout(() => window.location.reload(), 4000);
+            return;
+          }
         }
         window.location.reload();
         return;
