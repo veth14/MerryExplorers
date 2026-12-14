@@ -68,6 +68,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             expectedInterest,
             expectedPaidVerified,
             familyPaymentId,
+            interestOverrideAmount,
+            interestBeforeOverride,
+            interestOverrideReason,
             actorUid,
             actorName,
         } = body;
@@ -170,6 +173,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const skipDates = await getHolidaySkipSet(db);
         const terms = calcRegistrationTerms(pricedReg, student, paidVerified, reg.amountDue, new Date(), skipDates, renewalSettings?.programs || []);
 
+        const hasInterestOverride = interestOverrideAmount !== undefined && interestOverrideAmount !== null;
+        let interestAdjustment: { calculatedInterest: number; chargedInterest: number; reason: string } | null = null;
+        if (hasInterestOverride) {
+            const chargedInterest = r2(Number(interestOverrideAmount));
+            const calculatedInterest = r2(Number(interestBeforeOverride));
+            const reason = String(interestOverrideReason || "").trim();
+            if (
+                !familyPaymentId
+                || !Number.isFinite(chargedInterest) || chargedInterest < 0
+                || !Number.isFinite(calculatedInterest) || calculatedInterest < chargedInterest
+                || expectedInterest == null || Math.abs(Number(expectedInterest) - chargedInterest) > 0.01
+                || !reason
+            ) {
+                return NextResponse.json({ error: "The one-time interest adjustment is invalid. Refresh the payment form and try again." }, { status: 400 });
+            }
+            interestAdjustment = { calculatedInterest, chargedInterest, reason };
+        }
+
         // Use the exact breakdown the admin reviewed. The page and the API can
         // resolve legacy Adventure/Pioneer data differently, so independently
         // recalculating it here can reject a receipt for the amount shown on screen.
@@ -243,10 +264,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
             encodedByAdmin: true,
             ...(typeof familyPaymentId === "string" && familyPaymentId ? { familyPaymentId } : {}),
             encodedBy: { uid: actorUid || null, name: actorName || "Admin" }, // NOTE: from the request body, not verified
-            adminNote: String(adminNote ?? "").trim(),
+            adminNote: [String(adminNote ?? "").trim(), interestAdjustment
+                ? `One-time interest adjustment: ${peso(interestAdjustment.calculatedInterest)} calculated; ${peso(interestAdjustment.chargedInterest)} charged. ${interestAdjustment.reason}`
+                : ""].filter(Boolean).join(" · "),
             balanceBefore: alloc.balanceBefore,
             interestAtTime: alloc.interest,
             totalPayableAtTime: alloc.totalPayable,
+            ...(interestAdjustment ? { interestAdjustment } : {}),
             balanceAfter: alloc.balanceAfter,
             interestWaived: alloc.interestWaived,
             creditAdded: alloc.creditAdded,

@@ -783,6 +783,7 @@ function AdminPaymentsPageInner() {
   const [manualOpen, setManualOpen] = useState(false);
   const [splitFamilyPayment, setSplitFamilyPayment] = useState(false);
   const [splitAllocations, setSplitAllocations] = useState<Record<string, string>>({});
+  const [splitInterestOverrides, setSplitInterestOverrides] = useState<Record<string, string>>({});
   const [splitBalletKit, setSplitBalletKit] = useState("");
   const [manualAdventureMode, setManualAdventureMode] = useState<"past" | "current" | "next">("current");
   const [form, setForm] = useState({ ...EMPTY_FORM });
@@ -1666,6 +1667,7 @@ function AdminPaymentsPageInner() {
     setForm({ ...EMPTY_FORM });
     setSplitFamilyPayment(false);
     setSplitAllocations({});
+    setSplitInterestOverrides({});
     setSplitBalletKit("");
     setReceiptFiles([]);
     setParentFilter("");
@@ -1691,6 +1693,7 @@ function AdminPaymentsPageInner() {
     });
     setSplitFamilyPayment(false);
     setSplitAllocations({});
+    setSplitInterestOverrides({});
     setSplitBalletKit("");
     setParentFilter(fullChildName(r));
     setReceiptFiles([]);
@@ -1786,6 +1789,15 @@ function AdminPaymentsPageInner() {
     return { terms, paidVerified, paidToPrev, appliedToSession, isInitial, prog };
   }
 
+  function programRateFromInfo(info: any) {
+    const configuredRate = Number(info?.terms?.items?.find((item: any) => item.key === "program")?.amount);
+    return configuredRate > 0 ? configuredRate : Number(info?.prog?.rate) || 0;
+  }
+
+  function firstPaymentAmountFromInfo(info: any) {
+    return Math.round(programRateFromInfo(info) * RESERVATION_RATE);
+  }
+
   // Account balance per registration, shown on every row so the admin sees where the student stands
   const regSummary = useMemo(() => {
     const map = new Map<string, { due: number | null; balance: number | null; sessionBalance?: number | null; prevBalance?: number; interest: number; totalPayable: number | null; paid: number }>();
@@ -1815,7 +1827,7 @@ function AdminPaymentsPageInner() {
     });
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registrations, allAccounts, tl, regAdvMap, renewalSettings, today]); // CHANGED: also recalculates when each program's own dates load // CHANGED: also recalculates when the Adventure dates load
+  }, [registrations, allAccounts, tl, regAdvMap, renewalSettings, today, pioneerEmails, pioneerPrices]); // Recalculate when Adventure dates or Pioneer rates load
 
   // Interest in the Encode Payment form is calculated as of the DATE THE PARENT PAID, not today.
   // Noon is used so the date can't slip a day because of timezones.
@@ -1859,10 +1871,16 @@ function AdminPaymentsPageInner() {
   const splitBalanceItems = splitFamilyRegs.map((registration) => {
     const info = regInfo(registration, paidAsOf);
     const initial = registration.status === "reserved" || registration.status === "early-bird";
+    const standardInterest = initial ? 0 : Number(info.terms?.interest) || 0;
+    const overrideText = splitInterestOverrides[registration.id];
+    const hasInterestOverride = !initial && overrideText !== undefined && overrideText.trim() !== "";
+    const interest = hasInterestOverride ? Math.round((Number(overrideText) || 0) * 100) / 100 : standardInterest;
     const due = initial
-      ? Number(info.prog?.downpayment) || null
-      : info.terms?.totalPayable ?? info.terms?.balance ?? null;
-    return { registration, initial, due };
+      ? firstPaymentAmountFromInfo(info) || null
+      : info.terms?.balance != null
+        ? Math.round((info.terms.balance + interest) * 100) / 100
+        : info.terms?.totalPayable ?? null;
+    return { registration, initial, due, info, interest, standardInterest, hasInterestOverride };
   });
   const knownAccountBalance = splitBalanceItems.reduce((sum, item) => sum + (item.due ?? 0), 0);
   const hasUnknownAccountBalance = splitBalanceItems.some((item) => item.due === null);
@@ -1895,11 +1913,13 @@ function AdminPaymentsPageInner() {
       addons.push({ label: "Uniform Set", amount: UNIFORM_KIT.price });
     }
     const addonCost = addons.reduce((s, a) => s + a.amount, 0);
-    const base = info.prog ? (form.paymentOption === "full" ? info.prog.rate : info.prog.downpayment) : 0;
+    const rate = programRateFromInfo(info);
+    const downpayment = Math.round(rate * RESERVATION_RATE);
+    const base = info.prog ? (form.paymentOption === "full" ? rate : downpayment) : 0;
     const amountDue = info.isInitial && info.prog ? base + addonCost : null;
-    return { ...info, isBallet, addons, addonCost, base, amountDue };
+    return { ...info, isBallet, addons, addonCost, rate, downpayment, base, amountDue };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedReg, form.paymentOption, form.isNewFamily, form.uniformOrdered, form.recitalKitOrdered, allAccounts, form.paidOn, tl, regAdvMap]); // CHANGED: + tl, regAdvMap
+  }, [selectedReg, form.paymentOption, form.isNewFamily, form.uniformOrdered, form.recitalKitOrdered, allAccounts, form.paidOn, tl, regAdvMap, pioneerEmails, pioneerPrices]);
 
   const paidNum = Number(form.amountPaid) || 0;
   const expectedNow = regCalc?.amountDue ?? null;
@@ -2099,7 +2119,7 @@ function AdminPaymentsPageInner() {
       const t = regCalc.terms;
       if (regCalc.isInitial && regCalc.prog) {
         // first payment: full = nothing left, downpayment = the balance share (kits are paid up front)
-        remaining = form.paymentOption === "full" ? 0 : Math.max(0, regCalc.prog.rate - regCalc.prog.downpayment);
+        remaining = form.paymentOption === "full" ? 0 : Math.max(0, regCalc.rate - regCalc.downpayment);
       }
       if (remaining && remaining > 0 && t?.reservation != null && t.dueDate) {
         dueNote = `Balance due on session ${BALANCE_DUE_SESSION} (${fmtDate(t.dueDate)})`;
@@ -2156,17 +2176,29 @@ function AdminPaymentsPageInner() {
       }
       if (!form.verifyNow) return setManualError("Split family payments must be marked verified so the allocations reduce the correct balances.");
       if (!splitEntries.length) return setManualError("Allocate part of the transfer to at least one registration balance. Add-on-only transfers can be encoded separately.");
+      for (const item of splitBalanceItems) {
+        const rawOverride = splitInterestOverrides[item.registration.id];
+        if (rawOverride === undefined || rawOverride.trim() === "") continue;
+        const overrideAmount = Number(rawOverride);
+        if (!Number.isFinite(overrideAmount) || overrideAmount < 0 || overrideAmount > item.standardInterest + 0.001) {
+          return setManualError(`The Adventure ${advOf(item.registration)} interest adjustment must be between ₱0 and the calculated interest (${fmtCurrency(item.standardInterest)}).`);
+        }
+      }
       for (const entry of splitEntries) {
         const registration = splitFamilyRegs.find((item) => item.id === entry.registrationId);
         if (!registration) return setManualError("A selected registration no longer matches this student. Clear the allocations and try again.");
         const info = regInfo(registration, paidAsOf);
         const isInitial = registration.status === "reserved" || registration.status === "early-bird";
         if (isInitial) {
-          const firstDue = Number(info.prog?.downpayment) || 0;
+          const firstDue = firstPaymentAmountFromInfo(info);
           if (!firstDue || entry.amount + 0.01 < firstDue) return setManualError(`Adventure ${advOf(registration)} needs at least ${fmtCurrency(firstDue)} for its first payment.`);
         } else {
           if (!["approved", "active"].includes(String(registration.status))) return setManualError(`Adventure ${advOf(registration)} must be approved before its balance can be paid.`);
-          const allocation = info.terms ? allocateBalancePayment(info.terms, entry.amount, false) : null;
+          const balanceItem = splitBalanceItems.find((item) => item.registration.id === registration.id);
+          const adjustedTerms = info.terms && balanceItem
+            ? { ...info.terms, interest: balanceItem.interest, totalPayable: balanceItem.due }
+            : info.terms;
+          const allocation = adjustedTerms ? allocateBalancePayment(adjustedTerms, entry.amount, false) : null;
           if (!allocation?.ok) return setManualError(allocation?.error || `Could not calculate the Adventure ${advOf(registration)} balance.`);
         }
       }
@@ -2202,11 +2234,12 @@ function AdminPaymentsPageInner() {
         for (const entry of splitEntries) {
           const registration = splitFamilyRegs.find((item) => item.id === entry.registrationId);
           if (!registration) throw new Error("A selected registration is no longer available. Refresh and try again.");
-          const info = regInfo(registration, paidAsOf);
+          const balanceItem = splitBalanceItems.find((item) => item.registration.id === registration.id);
+          const info = balanceItem?.info || regInfo(registration, paidAsOf);
           const isInitialPayment = registration.status === "reserved" || registration.status === "early-bird";
           let response: any;
           if (isInitialPayment) {
-            const base = Number(info.prog?.downpayment) || 0;
+            const base = firstPaymentAmountFromInfo(info);
             if (!base) throw new Error(`The Adventure ${advOf(registration)} rate could not be found for ${fullChildName(registration)}.`);
             response = await postJson(`/api/registrations/${registration.id}/payment`, "POST", {
               paymentMethod: form.paymentMethod,
@@ -2247,9 +2280,14 @@ function AdminPaymentsPageInner() {
               paidOn: adminFields.submittedAt,
               adminNote: [adminFields.adminNote, `Allocated from family transfer ${familyPaymentId}.`].filter(Boolean).join(" · "),
               waiveInterest: false,
-              expectedTotalPayable: terms.totalPayable,
+              expectedTotalPayable: balanceItem?.due ?? terms.totalPayable,
               expectedBalance: terms.balance,
-              expectedInterest: terms.interest || 0,
+              expectedInterest: balanceItem?.interest ?? terms.interest ?? 0,
+              ...(balanceItem?.hasInterestOverride ? {
+                interestOverrideAmount: balanceItem.interest,
+                interestBeforeOverride: balanceItem.standardInterest,
+                interestOverrideReason: `One-time interest adjustment for the family transfer, paid ${form.paidOn}`,
+              } : {}),
               expectedPaidVerified: Number(registration.amountPaid || registration.amountDue || 0),
               familyPaymentId,
               ...ADMIN_ACTOR,
@@ -3343,7 +3381,7 @@ function AdminPaymentsPageInner() {
                     <span style={label}>Payment type</span>
                     <select
                       value={form.type}
-                      onChange={(e) => { setF({ type: e.target.value as PaymentKind, accountId: "", registrationId: "", amountPaid: ocrAmountText, waiveInterest: false }); setParentFilter(""); setSplitFamilyPayment(false); setSplitAllocations({}); setSplitBalletKit(""); }}
+                      onChange={(e) => { setF({ type: e.target.value as PaymentKind, accountId: "", registrationId: "", amountPaid: ocrAmountText, waiveInterest: false }); setParentFilter(""); setSplitFamilyPayment(false); setSplitAllocations({}); setSplitInterestOverrides({}); setSplitBalletKit(""); }}
                       style={input}
                     >
                       <option value="registration">Registration Payment (1st payment or balance)</option>
@@ -3368,6 +3406,7 @@ function AdminPaymentsPageInner() {
                               setManualAdventureMode(mode);
                               setF({ registrationId: "", amountPaid: ocrAmountText, previousAdventureBalance: "" });
                               setSplitAllocations({});
+                              setSplitInterestOverrides({});
                               setSplitBalletKit("");
                             }}
                             style={{ flex: 1, padding: "9px 10px", border: "none", borderRadius: "9px", background: manualAdventureMode === mode ? "white" : "transparent", color: manualAdventureMode === mode ? "#0033a0" : "#64748b", fontSize: "12px", fontWeight: 800, boxShadow: manualAdventureMode === mode ? "0 1px 3px rgba(15,23,42,0.12)" : "none", cursor: "pointer" }}
@@ -3390,7 +3429,7 @@ function AdminPaymentsPageInner() {
                           value={parentFilter}
                           onChange={(e) => {
                             setParentFilter(e.target.value);
-                            if (form.registrationId) { setF({ registrationId: "", previousAdventureBalance: "" }); setSplitAllocations({}); setSplitBalletKit(""); }
+                            if (form.registrationId) { setF({ registrationId: "", previousAdventureBalance: "" }); setSplitAllocations({}); setSplitInterestOverrides({}); setSplitBalletKit(""); }
                           }}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" && showRegistrationSuggestions && registrationOptions[0]) {
@@ -3403,6 +3442,7 @@ function AdminPaymentsPageInner() {
                                 previousAdventureBalance: typeof chosen.previousAdventureBalance === "number" ? String(chosen.previousAdventureBalance) : "",
                               });
                               setSplitAllocations({});
+                              setSplitInterestOverrides({});
                               setSplitBalletKit("");
                               setParentFilter(fullChildName(chosen));
                             }
@@ -3496,6 +3536,7 @@ function AdminPaymentsPageInner() {
                       <input type="checkbox" checked={splitFamilyPayment} onChange={(event) => {
                         setSplitFamilyPayment(event.target.checked);
                         setSplitAllocations({});
+                        setSplitInterestOverrides({});
                         setSplitBalletKit("");
                         setManualError("");
                       }} style={{ marginTop: "2px" }} />
@@ -3521,7 +3562,7 @@ function AdminPaymentsPageInner() {
                           {hasUnknownAccountBalance && ` Known balances total ${fmtCurrency(knownAccountBalance)}; check rows marked Balance unavailable.`}
                         </div>
                       </div>
-                      {splitBalanceItems.map(({ registration, initial, due }) => {
+                      {splitBalanceItems.map(({ registration, initial, due, info, interest, standardInterest, hasInterestOverride }) => {
                         const allocation = Number(splitAllocations[registration.id]) || 0;
                         return (
                           <div key={registration.id} style={{ padding: "10px 0", borderTop: "1px solid #dbeafe" }}>
@@ -3529,6 +3570,29 @@ function AdminPaymentsPageInner() {
                               <span>{registration.program} · Adventure {advOf(registration)}{initial ? " · first payment" : " · balance"}</span>
                               <span style={muted}>{due != null ? `Due ${fmtCurrency(due)}` : "Balance unavailable"}</span>
                             </div>
+                            {!initial && info.terms?.balance != null && standardInterest > 0 && (
+                              <div style={{ margin: "6px 0 8px", padding: "8px 10px", borderRadius: "9px", background: "white", border: "1px solid #dbeafe" }}>
+                                <div style={{ ...row, paddingTop: 0, fontSize: "11px" }}>
+                                  <span>Calculated interest for {form.paidOn || "today"}</span>
+                                  <span>{fmtCurrency(standardInterest)} · {info.terms.mondays} Monday{info.terms.mondays === 1 ? "" : "s"}</span>
+                                </div>
+                                <label style={{ display: "block", marginTop: "6px", fontSize: "11px", fontWeight: 700, color: "#475569" }}>
+                                  Interest charged for this payment (optional one-time adjustment)
+                                  <input
+                                    type="number" min="0" max={standardInterest} step="0.01" inputMode="decimal"
+                                    aria-label={`One-time interest amount for Adventure ${advOf(registration)}`}
+                                    value={splitInterestOverrides[registration.id] ?? ""}
+                                    onChange={(event) => setSplitInterestOverrides((current) => ({ ...current, [registration.id]: event.target.value }))}
+                                    placeholder={standardInterest.toFixed(2)}
+                                    style={{ ...input, marginTop: "4px" }}
+                                  />
+                                </label>
+                                <div style={{ marginTop: "4px", fontSize: "10px", color: "#64748b" }}>
+                                  Leave blank to use the calculated interest. An adjustment is saved only with this transfer.
+                                  {hasInterestOverride && interest < standardInterest && ` Adjusted to ${fmtCurrency(interest)} for this payment.`}
+                                </div>
+                              </div>
+                            )}
                             <input
                               type="number" min="0" step="0.01" inputMode="decimal"
                               aria-label={`Adventure ${advOf(registration)} payment allocation`}
@@ -3568,11 +3632,11 @@ function AdminPaymentsPageInner() {
                         <div style={{ display: "flex", gap: "10px" }}>
                           <button type="button" onClick={() => setF({ paymentOption: "downpayment" })} style={optBtn(form.paymentOption === "downpayment", "#0033A0", "rgba(0,51,160,0.05)")}>
                             <div style={{ fontSize: "12px", fontWeight: 800, color: "#002f76" }}>💳 Downpayment</div>
-                            <div style={{ fontSize: "16px", fontWeight: 800, color: "#0033A0", marginTop: "2px" }}>{fmtCurrency(prog.downpayment + regCalc.addonCost)}</div>
+                            <div style={{ fontSize: "16px", fontWeight: 800, color: "#0033A0", marginTop: "2px" }}>{fmtCurrency(regCalc.downpayment + regCalc.addonCost)}</div>
                           </button>
                           <button type="button" onClick={() => setF({ paymentOption: "full" })} style={optBtn(form.paymentOption === "full", "#22c55e", "#f0fdf4")}>
                             <div style={{ fontSize: "12px", fontWeight: 800, color: "#002f76" }}>🏆 Full Payment</div>
-                            <div style={{ fontSize: "16px", fontWeight: 800, color: "#16a34a", marginTop: "2px" }}>{fmtCurrency(prog.rate + regCalc.addonCost)}</div>
+                            <div style={{ fontSize: "16px", fontWeight: 800, color: "#16a34a", marginTop: "2px" }}>{fmtCurrency(regCalc.rate + regCalc.addonCost)}</div>
                           </button>
                         </div>
                       </div>
@@ -4449,6 +4513,7 @@ function AdminPaymentsPageInner() {
               paginatedRenewalRows.map(({ r, acc, payment, state, hasReceipt }, idx) => {
                 const childFull = fullChildName(r);
                 const prog = (PROGRAM_SLOTS as any)[r.program];
+                const firstDue = firstPaymentAmountFromInfo(regInfo(r));
                 const programName = prog?.name || r.program || "—";
                 const amtPaid = Number(r.amountPaid) || 0;
                 const noReceipt = !hasReceipt;
@@ -4524,9 +4589,9 @@ function AdminPaymentsPageInner() {
                       {noReceipt ? (
                         <>
                           <div style={{ fontWeight: 800, fontSize: "14px", color: "#94a3b8" }}>No payment yet</div>
-                          {prog?.downpayment ? (
+                          {firstDue ? (
                             <div style={{ fontSize: "11px", color: "#64748b", marginTop: "3px", fontWeight: 600 }}>
-                              Downpayment to secure the slot: {fmtCurrency(prog.downpayment)}
+                              Downpayment to secure the slot: {fmtCurrency(firstDue)}
                             </div>
                           ) : null}
                         </>
