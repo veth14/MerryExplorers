@@ -702,40 +702,13 @@ export default function PaymentPage() {
               </div>
             )}
 
-            {/* Ballet Recital Kit Info */}
+            {/* Optional Ballet kit charge. Keep the preorder control without stale recital dates or requirements. */}
             {isBallet && (
-              <div className="mb-6 rounded-[22px] bg-[#fdf2f8] border-3 border-[#be185d] p-5 text-[13px] text-[#831843] shadow-[0_5px_0_rgba(190,24,93,0.2)]">
-                <div className="flex items-center gap-2 font-black text-[#be185d] mb-1 text-[15px]">
-                  <span>🩰</span>
-                  <span>2026 Ballet Recital on November 28</span>
-                </div>
-                <p className="font-extrabold text-[#831843] leading-snug">
-                  Recital kit is optional, but required if joining the recital.
-                </p>
-                <div className="mt-3 bg-white/90 p-4 rounded-xl border-2 border-[#fbcfe8] space-y-2 text-[12.5px]">
-                  <div className="flex items-center justify-between font-bold">
-                    <span className="text-[#be185d] font-black text-[14px]">Recital Kit</span>
-                    <span className="text-[#be185d] font-black text-[15px]">₱1,500</span>
-                  </div>
-                  <p className="text-slate-600">
-                    Recital kit preorder starts on October 3. Inclusive of 2 guest passes, 1 mini bouquet, and 1 set of costume.
-                  </p>
-                  <div className="flex gap-4 font-bold text-[#831843] text-[12px] flex-wrap pt-1">
-                    <span>🎫 2 Guest Passes</span>
-                    <span>💐 1 Mini Bouquet</span>
-                    <span>👗 1 Set of Costume</span>
-                  </div>
-                  <div className="pt-2 border-t border-[#fbcfe8] text-[12px] text-slate-700 space-y-1">
-                    <p>• <strong>12 completed sessions</strong> are required to join the recital.</p>
-                    <p>• The next recital will be in <strong>Q1 of 2027</strong>.</p>
-                  </div>
-                </div>
-
-                {/* Preorder Recital Kit Checkbox */}
-                <label className="mt-4 flex items-center justify-between p-3 rounded-xl bg-white border-2 border-[#be185d] cursor-pointer hover:bg-pink-50/50 transition-colors">
+              <div className="mb-6 rounded-[22px] bg-[#fdf2f8] border-3 border-[#be185d] p-4 text-[13px] text-[#831843] shadow-sm">
+                <label className="flex items-center justify-between gap-4 p-3 rounded-xl bg-white border-2 border-[#be185d] cursor-pointer hover:bg-pink-50/50 transition-colors">
                   <div>
-                    <span className="text-[13px] font-black text-[#be185d]">Preorder 2026 Recital Kit (+₱1,500)</span>
-                    <p className="text-[11.5px] text-slate-600 font-medium">Add to payment today to reserve costume and guest passes</p>
+                    <span className="text-[13px] font-black text-[#be185d]">Optional Ballet kit (+₱1,500)</span>
+                    <p className="text-[11.5px] text-slate-600 font-medium">Add the kit charge to this payment if applicable.</p>
                   </div>
                   <input
                     type="checkbox"

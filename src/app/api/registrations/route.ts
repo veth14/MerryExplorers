@@ -3,7 +3,7 @@ import { ObjectId } from "mongodb"; // NEW
 import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin, requireInternalAuth } from "@/lib/auth-guard";
 import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
-import { BALLET, PROGRAM_SLOTS } from "@/data/landing";
+import { PROGRAM_SLOTS } from "@/data/landing";
 import { FALLBACK_PIONEER_RATES, getManilaTodayIso } from "@/lib/payment-terms";
 import { v2 as cloudinary } from "cloudinary";
 import nodemailer from "nodemailer";
@@ -879,21 +879,6 @@ export async function POST(request: Request) {
                   <p style="margin: 0; font-style: italic;">
                     "In the event that a family has an unsettled Adventure 1 balance, any payment submitted for ${advLabel} will be credited toward that previous balance first."
                   </p>
-                </div>
-                ` : program === "ballet" ? `
-                <div style="background-color: #fdf2f8; border: 1.5px solid #fbcfe8; border-radius: 12px; padding: 16px; margin: 20px 0; font-size: 13px; color: #831843;">
-                  <p style="margin: 0 0 6px; font-weight: bold; font-size: 14px;">🩰 ${BALLET.recital.title.toUpperCase()}</p>
-                  <p style="margin: 0 0 8px; font-weight: 600;">${BALLET.recital.note}</p>
-                  <div style="background-color: white; border: 1px solid #fbcfe8; border-radius: 10px; padding: 12px; margin: 10px 0;">
-                    <p style="margin: 0 0 4px; font-weight: bold; color: #be185d;">Recital Kit · ${BALLET.recital.kitPrice}</p>
-                    <p style="margin: 0 0 6px; font-size: 12.5px; color: #475569;">${BALLET.recital.kitDetails}</p>
-                    <p style="margin: 0; font-size: 12.5px; color: #1e293b;">${BALLET.recital.kitDetails.replace(/^Includes\s*/i, "")}</p>
-                  </div>
-                  <ul style="margin: 8px 0 0; padding-left: 20px; font-size: 12.5px; color: #475569;">
-                    <li>${BALLET.rate.downpaymentNote}</li>
-                    <li>${(PROGRAM_SLOTS as any).ballet.notes[3]}</li>
-                    <li>${(PROGRAM_SLOTS as any).ballet.notes[4]}</li>
-                  </ul>
                 </div>
                 ` : program === "virtual-session" ? `
                 <div style="background-color: #f5f3ff; border: 1.5px solid #ddd6fe; border-radius: 12px; padding: 16px; margin: 20px 0; font-size: 13px; color: #5b21b6;">

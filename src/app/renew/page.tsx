@@ -254,14 +254,14 @@ export default function RenewPage() {
   }, [parentInfo?.email]);
 
   // Program renewal settings for dynamic Adventure cycle # & dates
-  const [renewalSettings, setRenewalSettings] = useState<Record<string, { programKey: string; currentAdventure: number; currentAdventureYear: number; targetAdventure: number; targetAdventureYear: number; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }>>({});
+  const [renewalSettings, setRenewalSettings] = useState<Record<string, { programKey: string; currentAdventure: number; currentAdventureYear: number; targetAdventure: number; targetAdventureYear: number; adventureStartDate: string | null; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }>>({});
 
   useEffect(() => {
     fetch("/api/renewal-settings")
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.programs)) {
-          const map: Record<string, { programKey: string; currentAdventure: number; currentAdventureYear: number; targetAdventure: number; targetAdventureYear: number; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }> = {};
+          const map: Record<string, { programKey: string; currentAdventure: number; currentAdventureYear: number; targetAdventure: number; targetAdventureYear: number; adventureStartDate: string | null; nextAdventureStart: string | null; renewalOpen?: boolean; closedClasses?: string[]; downpaymentStartDate?: string | null }> = {};
           d.programs.forEach((p: any) => {
             const targetAdv = getUpcomingAdventureNumber(p.programKey, d.programs);
             const currentYear = p.currentAdventureYear || Number(p.adventureStartDate?.slice(0, 4)) || 2026;
@@ -272,6 +272,7 @@ export default function RenewPage() {
               currentAdventureYear: currentYear,
               targetAdventure: targetAdv,
               targetAdventureYear: targetYear,
+              adventureStartDate: p.adventureStartDate ?? null,
               nextAdventureStart: p.nextAdventureStart ?? null,
               renewalOpen: p.renewalOpen !== false,
               closedClasses: Array.isArray(p.closedClasses) ? p.closedClasses : [],
@@ -766,13 +767,16 @@ export default function RenewPage() {
                     .map(p => {
                       const isSelected = selectedProgram === p.id;
                       const programSlotData = slots[p.id] || {};
-                      const progSettings = renewalSettings[p.name] || renewalSettings[p.id] || Object.values(renewalSettings)[0];
+                      const progSettings = renewalSettings[p.name] || renewalSettings[p.id];
+                      const isAdventureProg = !["ballet", "virtual-session", "saturday-playdate"].includes(p.id as string) && !["Ballet", "Virtual Tutorial", "Saturday Playdate"].includes(p.name);
                       const advNumber = progSettings?.targetAdventure ?? getUpcomingAdventureNumber(p.name, Object.values(renewalSettings));
                       const advYear = progSettings?.targetAdventureYear ?? getUpcomingAdventureYear(p.name, Object.values(renewalSettings));
-                      const startDateStr = progSettings?.nextAdventureStart
-                        ? new Date(progSettings.nextAdventureStart).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      const configuredStart = isAdventureProg
+                        ? progSettings?.nextAdventureStart
+                        : progSettings?.nextAdventureStart || progSettings?.adventureStartDate;
+                      const startDateStr = configuredStart
+                        ? new Date(configuredStart).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" })
                         : null;
-                      const isAdventureProg = !["ballet", "virtual-session", "saturday-playdate"].includes(p.id as string) && !["Ballet", "Virtual Tutorial", "Saturday Playdate"].includes(p.name);
                       const isUnavailable = progSettings ? progSettings.renewalOpen === false : p.id === "saturday-playdate";
                       const pEffectiveRate = isPioneer && pioneerPrices[p.id] ? pioneerPrices[p.id] : p.rate;
                       const isPioneerDiscounted = isPioneer && Boolean(pioneerPrices[p.id]);
@@ -814,7 +818,7 @@ export default function RenewPage() {
                                     )}
                                     {startDateStr && (
                                       <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                                        {isAdventureProg ? `Starts ${startDateStr}` : `Next Batch: ${startDateStr}`}
+                                        {`Starts ${startDateStr}`}
                                       </span>
                                     )}
                                   </>
@@ -916,18 +920,6 @@ export default function RenewPage() {
                                 </p>
                               )}
 
-                              {"notes" in p && Array.isArray((p as any).notes) && (
-                                <div className="mt-4 rounded-2xl bg-pink-50 border-2 border-pink-200 p-4 text-[12.5px] text-pink-950 space-y-1.5 shadow-sm">
-                                  <p className="font-black text-pink-900 flex items-center gap-1.5 text-[13px]">
-                                    <span>🩰</span> Important Program &amp; Recital Information:
-                                  </p>
-                                  <ul className="list-disc pl-4 space-y-1 text-[12px] font-semibold text-pink-900/90 leading-relaxed">
-                                    {((p as any).notes as string[]).map((note, idx) => (
-                                      <li key={idx}>{note}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
                             </div>
                           )}
                         </div>

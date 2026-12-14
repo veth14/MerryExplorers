@@ -189,18 +189,12 @@ export const BALLET = {
       description: "Builds strong foundations in technique, coordination and creativity.",
     },
   ],
-  schedule: "Every Saturday until November 21",
+  schedule: "Every Saturday",
   rate: {
     perSession: "₱550 per session",
     downpayment: "₱1,650 (60% downpayment)",
     downpaymentNote: "5 sessions total: ₱2,750. Downpayment is 60% (₱1,650) to confirm a slot, with 40% (₱1,100) balance.",
     paymentMethods: "Non-refundable via Bank Transfer, Mari Bank, BPI, or GCash.",
-  },
-  recital: {
-    title: "2026 Ballet Recital on November 28",
-    kitPrice: "₱1,500",
-    kitDetails: "Includes 2 guest passes, 1 mini bouquet, and 1 set of costume.",
-    note: "Recital kit is required to participate in the group themed performance.",
   },
 } as const;
 
@@ -284,7 +278,7 @@ export const PROGRAM_SLOTS = {
     id: "ballet",
     name: "Ballet",
     ageRange: "Ages 3 – 12",
-    schedule: "Every Saturday, starts Oct 31",
+    schedule: "Every Saturday",
     sessions: 5,
     totalSlots: 20,
     rate: 2750,
@@ -298,13 +292,6 @@ export const PROGRAM_SLOTS = {
       { name: "Baby Ballet (Morning)", time: "9:00 AM – 10:00 AM", maxSlots: 6 },
       { name: "Baby Ballet (Afternoon)", time: "12:30 PM – 1:30 PM", maxSlots: 6 },
       { name: "Basic Ballet", time: "1:45 PM – 2:45 PM", maxSlots: 8 },
-    ],
-    notes: [
-      "2026 Ballet Recital on November 28.",
-      "Recital kit is required to participate in the group themed performance.",
-      "Recital Kit: ₱1,500 (Preorder starts on October 3. Inclusive of 2 guest passes 🎫, 1 mini bouquet 💐, and 1 set of costume).",
-      "12 completed sessions are required to join the recital.",
-      "The next recital will be in Q1 of 2027.",
     ],
   },
   "saturday-playdate": {

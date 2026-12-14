@@ -1375,8 +1375,11 @@ export default function RegisterPage() {
                       const currentAdv = progSettings?.currentAdventure ?? 2;
                       const registrationAdv = progSettings?.registrationAdventure ?? currentAdv;
                       const registrationAdvYear = progSettings?.registrationAdventureYear ?? progSettings?.currentAdventureYear ?? pageAdventureYear;
-                      const startDateStr = progSettings?.nextAdventureStart
-                        ? new Date(progSettings.nextAdventureStart).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      const configuredStart = isAdvProgram
+                        ? progSettings?.nextAdventureStart
+                        : progSettings?.nextAdventureStart || progSettings?.adventureStartDate;
+                      const startDateStr = configuredStart
+                        ? new Date(configuredStart).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" })
                         : null;
                       const registrationDeadline = isAdvProgram ? registrationCloseAt(progSettings) : null;
                       const registrationMinutesLeft = registrationDeadline != null && clockNow != null
@@ -1640,18 +1643,6 @@ export default function RegisterPage() {
                                 </p>
                               )}
 
-                              {"notes" in p && Array.isArray((p as any).notes) && (
-                                <div className="mt-4 rounded-2xl bg-pink-50 border-2 border-pink-200 p-4 text-[12.5px] text-pink-950 space-y-1.5 shadow-sm">
-                                  <p className="font-black text-pink-900 flex items-center gap-1.5 text-[13px]">
-                                    <span>🩰</span> Important Program &amp; Recital Information:
-                                  </p>
-                                  <ul className="list-disc pl-4 space-y-1 text-[12px] font-semibold text-pink-900/90 leading-relaxed">
-                                    {((p as any).notes as string[]).map((note, idx) => (
-                                      <li key={idx}>{note}</li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              )}
                             </div>
                           )}
                         </div>

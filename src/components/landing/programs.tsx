@@ -492,44 +492,21 @@ export function ProgramsSection() {
 
                     </div>
 
-                    {/* Right Column: Recital */}
+                    {/* Right Column: Recital announcement */}
                     <div className="flex flex-col">
                       <div className="flex-1 rounded-3xl bg-[#FDF2F8] p-6 sm:p-8 border border-[#F8BBD0] shadow-sm relative overflow-hidden">
-                        {/* Decorative ribbon */}
                         <div className="absolute -right-6 -top-6 text-[100px] opacity-10 rotate-12 pointer-events-none">🎀</div>
 
                         <span className="inline-block rounded-full bg-[#E91E63] px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-white shadow-sm mb-3">
-                          For Recital Participants
+                          Ballet Recital
                         </span>
 
                         <h4 className="font-headline text-[22px] font-extrabold text-[#880E4F] leading-tight">
-                          {BALLET.recital.title}
+                          Recital details coming soon
                         </h4>
                         <p className="mt-2 text-[14px] font-medium text-[#C2185B]">
-                          {BALLET.recital.note}
+                          Current dates, participation requirements, and kit information will be shared in the latest announcement.
                         </p>
-
-                        <div className="mt-6 rounded-2xl bg-white p-5 shadow-sm border border-[#FCE4EC]">
-                          <div className="flex items-end justify-between border-b border-slate-100 pb-3 mb-3">
-                            <span className="font-headline text-[18px] font-bold text-[#334155]">Recital Kit</span>
-                            <span className="text-[20px] font-extrabold text-[#E91E63]">{BALLET.recital.kitPrice}</span>
-                          </div>
-                          <p className="text-[13px] font-medium text-[#64748b] leading-relaxed">
-                            {BALLET.recital.kitDetails}
-                          </p>
-
-                          <div className="mt-4 flex flex-wrap gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-slate-200">
-                              🎫 2 Guest Passes
-                            </span>
-                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-slate-200">
-                              💐 1 Mini Bouquet
-                            </span>
-                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[12px] font-semibold text-[#475569] border border-slate-200">
-                              👗 1 Set of Costume
-                            </span>
-                          </div>
-                        </div>
                       </div>
                     </div>
                   </div>
