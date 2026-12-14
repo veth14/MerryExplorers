@@ -4,6 +4,9 @@ import { requireAdmin } from "@/lib/auth-guard";
 import { ObjectId } from "mongodb";
 import { getAdventureCycleTimeline, getProgramAdventureSetting, getRegistrationAdventureNumber, getRegistrationAdventureYear } from "@/lib/adventure-cycle";
 import { getPublicAppOrigin, syncAdventure3ComplimentaryPasses } from "@/lib/event-passes";
+import { PROGRAM_SLOTS } from "@/data/landing";
+import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
+import { pioneerEmailQuery } from "@/lib/pioneer-families";
 
 export const dynamic = "force-dynamic";
 
@@ -321,6 +324,7 @@ export async function PUT(request: Request) {
       adventureYear,
       status,
       notes,
+      repriceProgramRate,
     } = body;
 
     if (!id) {
@@ -366,6 +370,41 @@ export async function PUT(request: Request) {
       }
     }
 
+    const previousProgram = String(studentDoc?.program || selectedRegistration?.program || "");
+    const targetProgram = String(program || previousProgram);
+    const programChanged = Boolean(program && previousProgram && program !== previousProgram);
+    const savedCustomRate = Number(selectedRegistration?.customRate ?? studentDoc?.customRate) || 0;
+    const rateUpdates: Record<string, number> = {};
+    const rateUnsets: Record<string, ""> = {};
+
+    if ((programChanged || repriceProgramRate === true) && targetProgram) {
+      const pricingEmail = String(cleanParentInfo?.email || oldFamilyEmail || "").trim().toLowerCase();
+      const [pioneerFamily, pioneerSettings] = await Promise.all([
+        pricingEmail ? db.collection("pioneer_families").findOne(pioneerEmailQuery(pricingEmail)) : null,
+        db.collection("settings").findOne({ _key: "pioneer_settings_v1" }),
+      ]);
+      const isPioneer = Boolean(studentDoc?.isPioneer || selectedRegistration?.isPioneer || pioneerFamily);
+      const pioneerPrices: Record<string, number> = pioneerSettings?.pioneerPrices || {};
+      const getStandardRate = (slug: string) => {
+        const regularRate = Number((PROGRAM_SLOTS as any)[slug]?.rate) || 0;
+        return isPioneer
+          ? Number(pioneerPrices[slug]) || FALLBACK_PIONEER_RATES[slug] || regularRate
+          : regularRate;
+      };
+      const previousStandardRate = previousProgram ? getStandardRate(previousProgram) : 0;
+      const targetStandardRate = getStandardRate(targetProgram);
+      const savedRateMatchesOldProgram = savedCustomRate > 0 && savedCustomRate === previousStandardRate;
+      const shouldUpdateRate = repriceProgramRate === true || (programChanged && (!savedCustomRate || savedRateMatchesOldProgram));
+
+      if (shouldUpdateRate && targetStandardRate > 0) {
+        if (isPioneer) {
+          rateUpdates.customRate = targetStandardRate;
+        } else {
+          rateUnsets.customRate = "";
+        }
+      }
+    }
+
     const updateFields: any = {};
     if (childInfo) updateFields.childInfo = childInfo;
     if (cleanParentInfo) {
@@ -380,7 +419,10 @@ export async function PUT(request: Request) {
     if (adventureYear !== undefined) updateFields.adventureYear = adventureYear ? Number(adventureYear) : null;
     if (status !== undefined) updateFields.status = status;
     if (notes !== undefined) updateFields.notes = notes;
+    Object.assign(updateFields, rateUpdates);
     updateFields.updatedAt = new Date();
+    const updateOperation: Record<string, any> = { $set: updateFields };
+    if (Object.keys(rateUnsets).length) updateOperation.$unset = rateUnsets;
 
     let studentIdStr = id;
     let resolvedAdventureNumber = Number(adventureNumber ?? studentDoc?.adventureNumber ?? 0);
@@ -388,7 +430,7 @@ export async function PUT(request: Request) {
     if (studentDoc) {
       await db.collection("students").updateOne(
         { _id: studentDoc._id },
-        { $set: updateFields }
+        updateOperation
       );
       studentIdStr = studentDoc._id.toString();
 
@@ -396,7 +438,7 @@ export async function PUT(request: Request) {
       if (studentDoc.registrationId && ObjectId.isValid(studentDoc.registrationId)) {
         await db.collection("student_registrations").updateOne(
           { _id: new ObjectId(studentDoc.registrationId) },
-          { $set: updateFields }
+          updateOperation
         );
       }
     } else if (ObjectId.isValid(id)) {
@@ -405,7 +447,7 @@ export async function PUT(request: Request) {
       if (regDoc) {
         await db.collection("student_registrations").updateOne(
           { _id: new ObjectId(id) },
-          { $set: updateFields }
+          updateOperation
         );
 
         // Formally create matching student document
@@ -421,6 +463,8 @@ export async function PUT(request: Request) {
           emergencyContact: emergencyContact || regDoc.emergencyContact,
           enrolledAt: regDoc.submittedAt || new Date().toISOString(),
           status: status || "active",
+          ...(rateUpdates.customRate ? { customRate: rateUpdates.customRate } : {}),
+          ...(selectedRegistration?.isPioneer ? { isPioneer: true } : {}),
           updatedAt: new Date(),
         };
 
@@ -530,6 +574,8 @@ export async function PUT(request: Request) {
       message: "Student and family contact information updated successfully",
       id: studentIdStr,
       linkedRecordsUpdated,
+      rateRepriced: Boolean(Object.keys(rateUpdates).length || Object.keys(rateUnsets).length),
+      updatedCustomRate: rateUpdates.customRate ?? null,
     });
   } catch (error: any) {
     console.error("[students PUT]", error);

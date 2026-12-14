@@ -11,6 +11,7 @@ import { ClassCapacityTracker } from "@/components/admin/ClassCapacityTracker";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { useAuth } from "@/lib/auth-context";
 import { PROGRAM_SLOTS } from "@/data/landing";
+import { StudentMergeModal } from "@/components/admin/StudentMergeModal";
 
 const StudentEditModal = dynamic(
   () => import("@/components/admin/StudentEditModal").then((m) => m.StudentEditModal),
@@ -155,6 +156,12 @@ function normalizeIdentity(value?: string) {
     .trim()
     .replace(/\s+/g, " ")
     .toLowerCase();
+}
+
+function hasMatchingExplorerName(a: any, b: any) {
+  const firstA = normalizeIdentity(a?.childInfo?.firstName).split(" ")[0];
+  const firstB = normalizeIdentity(b?.childInfo?.firstName).split(" ")[0];
+  return Boolean(firstA && firstA === firstB && normalizeIdentity(a?.childInfo?.lastName) === normalizeIdentity(b?.childInfo?.lastName));
 }
 
 // STRICT filter: ONLY matches Ian Angelo Valmores (Jr, Great Grand Father, etc.)
@@ -463,6 +470,7 @@ export default function AdminStudentsPage() {
 
   // Modals state
   const [selectedGroupForView, setSelectedGroupForView] = useState<any>(null);
+  const [selectedGroupForMerge, setSelectedGroupForMerge] = useState<any>(null);
   const [selectedStudentForEdit, setSelectedStudentForEdit] = useState<Student | null>(null);
   const [selectedParentForAccount, setSelectedParentForAccount] = useState<ParentRecord | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -586,7 +594,11 @@ export default function AdminStudentsPage() {
     setStudents((prev) =>
       prev.map((s) => (s.id === updatedStudent.id ? { ...s, ...updatedStudent } : s))
     );
-    showToast(`Updated ${updatedStudent.childInfo?.firstName}'s information and synced family contact details.`);
+    showToast(
+      updatedStudent.rateRepriced
+        ? `Updated ${updatedStudent.childInfo?.firstName}'s information and recalculated the program fee${updatedStudent.updatedCustomRate ? ` to ₱${Number(updatedStudent.updatedCustomRate).toLocaleString("en-PH")}` : ""}.`
+        : `Updated ${updatedStudent.childInfo?.firstName}'s information and synced family contact details.`
+    );
     loadData();
   };
 
@@ -902,13 +914,13 @@ export default function AdminStudentsPage() {
       <AnimatePresence>
         {toastMessage && (
           <m.div
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
+            initial={{ opacity: 0, y: 20, x: "-50%", scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, x: "-50%", scale: 1 }}
+            exit={{ opacity: 0, y: 20, x: "-50%", scale: 0.95 }}
             style={{
               position: "fixed",
-              top: "24px",
-              right: "32px",
+              left: "50%",
+              bottom: "24px",
               zIndex: 99999,
               background: "#0b2a82",
               color: "white",
@@ -920,6 +932,9 @@ export default function AdminStudentsPage() {
               display: "flex",
               alignItems: "center",
               gap: "8px",
+              width: "max-content",
+              maxWidth: "calc(100vw - 32px)",
+              boxSizing: "border-box",
             }}
           >
             <span>✅</span>
@@ -1978,6 +1993,26 @@ export default function AdminStudentsPage() {
 
                     {/* Actions */}
                     <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      {groupedExplorers.some((candidate) => candidate.key !== group.key && !isIanAngeloValmores(candidate) && hasMatchingExplorerName(group, candidate)) && (
+                        <button
+                          className="action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedGroupForMerge(group);
+                          }}
+                          style={{
+                            padding: "6px 10px",
+                            borderRadius: "10px",
+                            background: "#fff7ed",
+                            color: "#c2410c",
+                            fontSize: "12px",
+                            fontWeight: "800",
+                          }}
+                          title="Merge matching student profiles while preserving enrollment and payment history"
+                        >
+                          Merge
+                        </button>
+                      )}
                       <button
                         className="action-btn"
                         onClick={(e) => {
@@ -2519,6 +2554,18 @@ export default function AdminStudentsPage() {
         student={selectedStudentForEdit}
         onClose={() => setSelectedStudentForEdit(null)}
         onSaveSuccess={handleStudentSaveSuccess}
+      />
+
+      <StudentMergeModal
+        isOpen={!!selectedGroupForMerge}
+        keepGroup={selectedGroupForMerge}
+        groups={groupedExplorers.filter((group) => !isIanAngeloValmores(group))}
+        onClose={() => setSelectedGroupForMerge(null)}
+        onMerged={() => {
+          const childName = selectedGroupForMerge?.childName || "Student";
+          showToast(`Merged ${childName}'s matching profiles. Enrollment and payment history were preserved.`);
+          loadData();
+        }}
       />
 
       {/* ── Create Parent Account Modal ── */}

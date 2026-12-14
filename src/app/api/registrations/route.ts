@@ -4,7 +4,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import { requireAdmin, requireInternalAuth } from "@/lib/auth-guard";
 import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getTargetRegistrationAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { BALLET, PROGRAM_SLOTS } from "@/data/landing";
-import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
+import { FALLBACK_PIONEER_RATES, getManilaTodayIso } from "@/lib/payment-terms";
 import { v2 as cloudinary } from "cloudinary";
 import nodemailer from "nodemailer";
 import { isReturningFamilyRecord, findReturningFamilyMatch } from "@/lib/returning-family";
@@ -358,6 +358,7 @@ export async function POST(request: Request) {
       nextAdventureStart?: string | null;
       registrationOpen?: boolean;
       registrationAutoCloseDays?: number | null;
+      newFamilyRegistrationOpenDate?: string | null;
     }>;
     const adventureSetting = getProgramAdventureSetting(program, adventureSettings);
     // Determine target adventure for registration (check isRenewal & active renewal period first)
@@ -392,7 +393,14 @@ export async function POST(request: Request) {
       ? Number(adventureStartDate.slice(0, 4))
       : adventureSetting ? getTargetRegistrationAdventureYear(program, adventureSettings) : null);
     const autoCloseDays = Number(adventureSetting?.registrationAutoCloseDays ?? 7);
-    if (!isAdminEncoded && !isRenewal && adventureSetting?.registrationOpen !== false && adventureStartDate && autoCloseDays > 0) {
+    const todayManila = getManilaTodayIso();
+    const manualOpenDate = adventureSetting?.newFamilyRegistrationOpenDate?.slice(0, 10) || null;
+    const manualOpenDateIsFuture = Boolean(manualOpenDate && manualOpenDate > todayManila);
+    const explicitRegistrationOpen = Boolean(manualOpenDate && manualOpenDate <= todayManila);
+    if (!isAdminEncoded && !isRenewal && manualOpenDateIsFuture) {
+      return NextResponse.json({ error: `Registration opens on ${manualOpenDate}.` }, { status: 409 });
+    }
+    if (!isAdminEncoded && !isRenewal && adventureSetting?.registrationOpen !== false && !explicitRegistrationOpen && adventureStartDate && autoCloseDays > 0) {
       const closesAt = new Date(`${adventureStartDate.slice(0, 10)}T00:00:00+08:00`).getTime() + autoCloseDays * 86400000;
       if (Date.now() >= closesAt) {
         return NextResponse.json({ error: `Registration for Adventure ${adventureNumber}${adventureYear ? ` · ${adventureYear}` : ""} has closed.` }, { status: 409 });

@@ -296,6 +296,18 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const incoming: ProgramRenewalEntry[] = body.programs ?? [];
 
+    const invalidAdventureSchedule = incoming.find((program) => {
+      if (!ADVENTURE_PROGRAMS.includes(program.programKey)) return false;
+      const currentStart = program.adventureStartDate?.slice(0, 10);
+      const upcomingStart = program.nextAdventureStart?.slice(0, 10);
+      return !!currentStart && !!upcomingStart && upcomingStart <= currentStart;
+    });
+    if (invalidAdventureSchedule) {
+      return NextResponse.json({
+        error: `${invalidAdventureSchedule.programKey}: the upcoming Adventure must start after the current Adventure.`,
+      }, { status: 400 });
+    }
+
     const { db } = await connectToDatabase();
     const existingSettings = await db.collection("settings").findOne({ _key: SETTINGS_KEY });
     const existingPrograms: ProgramRenewalEntry[] = existingSettings?.programs ?? [];

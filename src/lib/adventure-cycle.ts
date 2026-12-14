@@ -127,7 +127,10 @@ export function getTargetRegistrationAdventureYear(program: string, settings: Ad
   const currentYear = getCurrentAdventureYear(program, settings, now);
   if (!upcoming) return currentYear;
   const today = manilaDate(now);
-  const opens = dateBefore(upcoming, 14);
+  const opens = setting?.newFamilyRegistrationOpenDate
+    ? datePart(setting.newFamilyRegistrationOpenDate)
+    : dateBefore(upcoming, 14);
+  if (!opens) return currentYear;
   return today >= opens && today < upcoming ? Number(upcoming.slice(0, 4)) : currentYear;
 }
 
@@ -227,9 +230,10 @@ export function getCurrentAdventureStartDate(
 }
 
 /**
- * The upcoming registration window opens 14 days before the adventure start.
- * Registrations made in that window belong to the upcoming cycle while the
- * admin setting still identifies the in-session adventure as current.
+ * The upcoming registration window opens 14 days before the Adventure start,
+ * unless the admin chooses a different new-family open date. Registrations
+ * made in that window belong to the upcoming cycle while the current cycle
+ * remains unchanged in the admin settings.
  */
 export function getTargetRegistrationAdventureNumber(
   program: string,
@@ -241,7 +245,9 @@ export function getTargetRegistrationAdventureNumber(
   const master = settings.find((entry) => entry.programKey === "Discovery Club: Curious Explorer");
   const upcomingStart = datePart(programSetting?.nextAdventureStart) || datePart(master?.nextAdventureStart);
   const today = manilaDate(now);
-  const registrationOpenDate = upcomingStart ? dateBefore(upcomingStart, 14) : null;
+  const registrationOpenDate = programSetting?.newFamilyRegistrationOpenDate
+    ? datePart(programSetting.newFamilyRegistrationOpenDate)
+    : upcomingStart ? dateBefore(upcomingStart, 14) : null;
 
   return upcomingStart && registrationOpenDate && today >= registrationOpenDate && today < upcomingStart
     ? Number(upcomingStart.slice(0, 4)) > getCurrentAdventureYear(program, settings, now) ? 1 : currentNumber + 1

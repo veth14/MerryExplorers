@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { DatePickerField } from "@/components/ui/date-picker-field";
+import { PROGRAM_SLOTS } from "@/data/landing";
 
 interface StudentEditModalProps {
   isOpen: boolean;
@@ -29,6 +30,11 @@ const STATUS_OPTIONS = [
   { value: "completed", label: "Completed", color: "#4b5563" },
   { value: "inactive", label: "Inactive / Withdrawn", color: "#dc2626" },
 ];
+
+function getProgramConfig(programId: string) {
+  const normalizedProgramId = programId === "everyday-explorer" ? "everyday-curious" : programId;
+  return (PROGRAM_SLOTS as Record<string, any>)[normalizedProgramId];
+}
 
 export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: StudentEditModalProps) {
   const [activeTab, setActiveTab] = useState<"child" | "parent" | "program">("child");
@@ -65,6 +71,7 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
 
   const [program, setProgram] = useState("curious-explorer");
   const [programName, setProgramName] = useState("Discovery Club: Curious Explorer");
+  const [repriceProgramRate, setRepriceProgramRate] = useState(false);
   const [adventureNumber, setAdventureNumber] = useState<string>("1");
   const [classTime, setClassTime] = useState("");
   const [schedule, setSchedule] = useState("");
@@ -102,6 +109,7 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
 
       setProgram(student.program || "curious-explorer");
       setProgramName(student.programName || "Discovery Club: Curious Explorer");
+      setRepriceProgramRate(false);
       setAdventureNumber(student.adventureNumber !== null && student.adventureNumber !== undefined ? String(student.adventureNumber) : "1");
       setClassTime(student.classTime || "");
       setSchedule(student.schedule || "");
@@ -115,6 +123,17 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
   if (!isOpen || !student) return null;
 
   const handleProgramChange = (progValue: string) => {
+    if (progValue !== program) setRepriceProgramRate(true);
+    const nextProgramConfig = getProgramConfig(progValue);
+    const nextClassOptions = nextProgramConfig?.classes || [];
+    setClassTime((current) =>
+      nextClassOptions.some((option: any) => option.name === current)
+        ? current
+        : nextClassOptions.length === 1
+          ? nextClassOptions[0].name
+          : ""
+    );
+    setSchedule(nextProgramConfig?.schedule || "");
     setProgram(progValue);
     const found = PROGRAM_OPTIONS.find((p) => p.value === progValue);
     if (found) {
@@ -141,6 +160,7 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
         emergencyContact,
         program,
         programName,
+        repriceProgramRate,
         adventureNumber: adventureNumber ? Number(adventureNumber) : null,
         classTime,
         schedule,
@@ -163,6 +183,8 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
         ...student,
         ...payload,
         linkedRecordsUpdated: data.linkedRecordsUpdated || 0,
+        rateRepriced: data.rateRepriced === true,
+        updatedCustomRate: data.updatedCustomRate ?? null,
       });
       onClose();
     } catch (err: any) {
@@ -171,6 +193,10 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
       setSaving(false);
     }
   };
+
+  const selectedProgramConfig = getProgramConfig(program);
+  const classTimeOptions = selectedProgramConfig?.classes || [];
+  const defaultSchedule = selectedProgramConfig?.schedule || "";
 
   return (
     <div
@@ -560,24 +586,51 @@ export function StudentEditModal({ isOpen, onClose, student, onSaveSuccess }: St
                 </div>
               </div>
 
+              <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", padding: "12px 14px", borderRadius: "12px", background: "#eff6ff", color: "#1e3a8a", fontSize: "12px", lineHeight: 1.5, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={repriceProgramRate}
+                  onChange={(e) => setRepriceProgramRate(e.target.checked)}
+                  style={{ marginTop: "2px" }}
+                />
+                <span>
+                  <strong>Recalculate tuition using the selected program’s current rate</strong><br />
+                  Updates the registration fee and recalculates the remaining balance from payments already recorded.
+                </span>
+              </label>
+
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
                 <div>
                   <label className="edit-label">Class Time / Batch</label>
-                  <input
+                  <select
                     className="edit-input"
                     value={classTime}
                     onChange={(e) => setClassTime(e.target.value)}
-                    placeholder="e.g. Morning Session (9:00 AM – 10:15 AM)"
-                  />
+                  >
+                    <option value="">Select class time / batch</option>
+                    {classTime && !classTimeOptions.some((option: any) => option.name === classTime) && (
+                      <option value={classTime}>Current: {classTime}</option>
+                    )}
+                    {classTimeOptions.map((option: any) => (
+                      <option key={option.name} value={option.name}>
+                        {option.name}{option.time ? ` · ${option.time}` : ""}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="edit-label">Schedule</label>
-                  <input
+                  <select
                     className="edit-input"
                     value={schedule}
                     onChange={(e) => setSchedule(e.target.value)}
-                    placeholder="e.g. Mon / Wed / Fri or Saturdays"
-                  />
+                  >
+                    <option value="">Select schedule</option>
+                    {schedule && schedule !== defaultSchedule && (
+                      <option value={schedule}>Current: {schedule}</option>
+                    )}
+                    {defaultSchedule && <option value={defaultSchedule}>{defaultSchedule}</option>}
+                  </select>
                 </div>
               </div>
 

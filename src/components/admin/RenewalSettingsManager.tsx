@@ -607,13 +607,18 @@ export function RenewalSettingsManager() {
 
       {/* Manual Roll (always available) */}
       <div className="flex items-center justify-end gap-3">
-        <button
-          type="button"
-          onClick={() => setRollConfirm(v => !v)}
-          className="text-[11.5px] font-bold text-slate-400 hover:text-[#002f76] underline underline-offset-2 transition-colors"
-        >
-          🔄 Manually advance all adventure programs to next cycle
-        </button>
+        <div className="text-right">
+          <button
+            type="button"
+            onClick={() => setRollConfirm(v => !v)}
+            className="text-[11.5px] font-bold text-slate-400 hover:text-[#002f76] underline underline-offset-2 transition-colors"
+          >
+            🔄 Manually advance all adventure programs to next cycle
+          </button>
+          <p className="mt-1 text-[10px] font-medium text-slate-400">
+            This changes cycle numbers and dates. Use the Public Form switch to open registration without advancing.
+          </p>
+        </div>
         {rollConfirm && !masterNextReached && (
           <div className="flex items-center gap-2">
             <button type="button" onClick={handleRollAdventure} className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-[11.5px] font-black hover:bg-amber-600 transition-all">✓ Confirm Roll</button>

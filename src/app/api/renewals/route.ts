@@ -1,7 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { PROGRAM_SLOTS } from "@/data/landing";
-import { getAdventureCycleRegistrationQuery, getTargetRegistrationAdventureNumber, getUpcomingAdventureNumber, getUpcomingAdventureYear, getCurrentAdventureYear, getRegistrationAdventureStartDate, getProgramAdventureSetting } from "@/lib/adventure-cycle";
+import { getAdventureCycleRegistrationQuery, getAdventureStartDateForNumber, getUpcomingAdventureNumber, getUpcomingAdventureYear, getCurrentAdventureYear, getProgramAdventureSetting } from "@/lib/adventure-cycle";
 import { activeRegistrationSlotQuery, countUniqueActiveRegistrationSlots } from "@/lib/registration-slots";
 import {
   MIN_STUDENTS_PER_SESSION,
@@ -333,11 +333,16 @@ export async function GET(request: Request) {
       if (progKey === "virtual-session" || progKey.includes("virtual")) continue;
       slotOverview[progKey] = { totalMax: 0, sessions: {} };
       const adventureSetting = getProgramAdventureSetting(progKey, adventureSettings);
-      const adventureNumber = adventureSetting ? getTargetRegistrationAdventureNumber(progKey, adventureSettings, now) : null;
-      const adventureStartDate = adventureSetting ? getRegistrationAdventureStartDate(progKey, adventureSettings, now) : null;
+      // Renewal availability belongs to the selected renewal period, even
+      // while the previous adventure is still the active/current cycle.
+      const adventureNumber = adventureSetting ? targetAdventure : null;
+      const adventureYear = adventureSetting ? targetAdventureYear : undefined;
+      const adventureStartDate = adventureSetting
+        ? getAdventureStartDateForNumber(progKey, adventureNumber, adventureSettings, now, adventureYear)
+        : null;
       const cycleQuery = adventureNumber === null
         ? []
-        : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate);
+        : getAdventureCycleRegistrationQuery(adventureNumber, adventureStartDate, adventureYear);
       for (const cls of (progData as any).classes) {
         slotOverview[progKey].totalMax += cls.maxSlots;
         const taken = await countUniqueActiveRegistrationSlots(
