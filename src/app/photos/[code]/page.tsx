@@ -3,9 +3,6 @@
 import { useEffect, useState, use, useCallback, type ReactNode } from "react";
 import Image from "next/image";
 import { m, AnimatePresence } from "framer-motion";
-import { Fredoka } from "next/font/google";
-
-const fredoka = Fredoka({ subsets: ["latin"], weight: ["400", "500", "600", "700"] });
 
 // ─── Design tokens ───────────────────────────────────────────────────────────
 const NAVY = "#0b2a82";
@@ -205,7 +202,7 @@ function Card({ children, tape = false, className = "" }: { children: ReactNode;
 /** Sky background + centered content, used for loading / error / PIN screens */
 function Shell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
-    <div className={`vp-root ${fredoka.className}`}>
+    <div className="vp-root font-fredoka">
       <style>{CSS}</style>
       <Scene />
       <div className={`vp-main ${wide ? "" : "vp-center"}`}>{children}</div>

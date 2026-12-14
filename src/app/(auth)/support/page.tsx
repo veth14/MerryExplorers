@@ -3,9 +3,6 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useState } from "react";
-import { Fredoka } from "next/font/google";
-
-const fredoka = Fredoka({ subsets: ["latin"], weight: ["400", "500", "600", "700"] });
 
 // Palette from the Merry Explorers post (same as the sign-in page)
 const SKY = "#8fd3f7";
@@ -215,7 +212,7 @@ export default function SupportPage() {
   };
 
   return (
-    <main className={`${fredoka.className} me-page`}>
+    <main className="font-fredoka me-page">
       {/* Animated background */}
       <div className="me-decor" aria-hidden="true">
         <div className="me-pos me-bob" style={{ top: 10, left: 10 }}><Rainbow w={230} /></div>
