@@ -48,7 +48,10 @@ export async function POST(
       : null;
     const isPioneer = Boolean(registration.isPioneer || pioneerFamily);
     const pioneerSettings = await db.collection("settings").findOne({ _key: "pioneer_settings_v1" });
-    const currentPioneerRate = Number(pioneerSettings?.pioneerPrices?.[registration.program]) || FALLBACK_PIONEER_RATES[registration.program];
+    const currentPioneerRate = Number(registration.customRate)
+      || Number(registration.amountDue)
+      || Number(pioneerSettings?.pioneerPrices?.[registration.program])
+      || FALLBACK_PIONEER_RATES[registration.program];
     const childFirst = String(registration.childInfo?.firstName || "").trim();
     const childLast = String(registration.childInfo?.lastName || "").trim();
     const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

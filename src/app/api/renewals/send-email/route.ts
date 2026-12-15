@@ -269,11 +269,18 @@ export async function POST(request: Request) {
     const isPioneer = Boolean(pioneerFamily || studentReg?.isPioneer);
 
     const pioneerPrices: Record<string, number> = pioneerSettingsDoc?.pioneerPrices || {};
-    const specificPioneerPrice = Number(pioneerPrices[targetProgramSlug]) || FALLBACK_PIONEER_RATES[targetProgramSlug] || 0;
-    const hasPioneerDiscount = isPioneer && (specificPioneerPrice > 0 || Number(studentReg?.customRate) > 0);
+    const upcomingPioneerPrices: Record<string, number> = pioneerSettingsDoc?.upcomingPioneerPrices || {};
+    const savedRegistrationRate = Number(studentReg?.customRate) || Number(studentReg?.amountDue) || 0;
+    const configuredPioneerRate = emailType === "payment_reminder" && savedRegistrationRate
+      ? savedRegistrationRate
+      : Number(upcomingPioneerPrices[targetProgramSlug])
+        || Number(pioneerPrices[targetProgramSlug])
+        || FALLBACK_PIONEER_RATES[targetProgramSlug]
+        || 0;
+    const hasPioneerDiscount = isPioneer && (configuredPioneerRate > 0 || savedRegistrationRate > 0);
 
-    const totalRate: number = hasPioneerDiscount
-      ? (specificPioneerPrice || Number(studentReg?.customRate) || programDefinition.rate)
+    const totalRate: number = isPioneer
+      ? (configuredPioneerRate || savedRegistrationRate || programDefinition.rate)
       : (Number(studentReg?.customRate) || programDefinition.rate);
 
     const expectedDownpayment: number = hasPioneerDiscount

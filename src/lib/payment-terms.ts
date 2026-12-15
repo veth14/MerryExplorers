@@ -96,7 +96,7 @@ export function getRegistrationItems(reg: any): FeeItem[] {
     const customRate = Number(reg.customRate) || 0;
     const pioneerFallback = FALLBACK_PIONEER_RATES[reg.program];
     const progRate = isPioneer
-        ? (customRate && customRate !== prog.rate ? customRate : pioneerFallback || customRate || prog.rate)
+        ? (customRate || pioneerFallback || prog.rate)
         : customRate || prog.rate;
     const items: FeeItem[] = [{ key: "program", label: isPioneer ? "Program fee (Pioneer)" : "Program fee", amount: progRate }];
 

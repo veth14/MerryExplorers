@@ -121,10 +121,11 @@ export function UploadReceiptModal({
     if (!registration) return 0;
     const progKey = registration.program as keyof typeof PROGRAM_SLOTS;
     const progData = PROGRAM_SLOTS[progKey];
-    if (registration.isPioneer && FALLBACK_PIONEER_RATES[registration.program]) {
-      return FALLBACK_PIONEER_RATES[registration.program];
-    }
-    return registration.customRate || progData?.rate || registration.amountDue || 0;
+    return registration.customRate
+      || (registration.isPioneer ? FALLBACK_PIONEER_RATES[registration.program] : 0)
+      || progData?.rate
+      || registration.amountDue
+      || 0;
   }, [registration]);
 
   const defaultDownpayment = useMemo(() => {

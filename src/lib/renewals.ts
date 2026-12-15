@@ -64,9 +64,13 @@ export function computeTuition(reg: any, ctx: PricingContext, familyIsPioneer = 
 
     const customRate = Number(reg.customRate) || 0;
     const standardRate = progDef ? progDef.rate : 0;
-    const totalRate = isPioneer && pioneerRate
-        ? pioneerRate
-        : customRate || Number(reg.amountDue) || standardRate || 0;
+    // A saved customRate is the price fixed when this registration was
+    // encoded. Settings changes apply to future registrations, not this record.
+    const totalRate = customRate
+        || (isPioneer && pioneerRate)
+        || Number(reg.amountDue)
+        || standardRate
+        || 0;
 
     const expectedDownpayment =
         Math.round(totalRate * DOWNPAYMENT_RATE) || (progDef ? progDef.downpayment : 0) || 0;

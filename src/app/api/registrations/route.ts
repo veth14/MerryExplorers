@@ -568,7 +568,11 @@ export async function POST(request: Request) {
       emergencyContact: emergencyContact || {},
       paymentMethod: isScholar ? "Scholarship (A1JesusLovesMe2026)" : (paymentMethod || ""),
       paymentType: isScholar ? "full" : (paymentType || "downpayment"),
-      amountDue: isScholar ? 0 : (amountDue || 0),
+      amountDue: isScholar
+        ? 0
+        : isRenewal && isPioneer && customRate
+        ? customRate
+        : (amountDue || 0),
       amountPaid: isScholar ? 0 : (amountPaid || 0),
       processingFee: isManualAdminEntry && Number(processingFee) > 0 ? Number(processingFee) : 0,
       creditBalance: creditBalance || 0,
@@ -787,6 +791,16 @@ export async function POST(request: Request) {
           : null;
         const parentName = parentInfo.name || "Parent / Guardian";
         const childName = childInfo?.firstName || "Explorer";
+        const emailProgramRate = Number(newRegistration.amountDue) || 0;
+        const emailFeeSummary = !isScholar && emailProgramRate > 0
+          ? `
+                <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 16px; margin: 20px 0; font-size: 13px; color: #334155;">
+                  <p style="margin: 0 0 8px; font-weight: bold; color: #002f76;">Program Fee${isPioneer ? " · Pioneer Family Rate" : ""}</p>
+                  <p style="margin: 0 0 4px;">Total program fee: <strong>₱${emailProgramRate.toLocaleString()}</strong></p>
+                  <p style="margin: 0;">60% reservation payment: <strong>₱${Math.round(emailProgramRate * 0.6).toLocaleString()}</strong></p>
+                </div>
+              `
+          : "";
 
         const emailSubject = isScholar
           ? `Scholarship Slot Confirmed: ${readableProgramName} for ${childName} 🎓✨`
@@ -853,6 +867,8 @@ export async function POST(request: Request) {
                     ` : ""}
                   </table>
                 </div>
+
+                ${emailFeeSummary}
 
                 ${isScholar ? `
                 <div style="background-color: #ecfdf5; border: 1.5px solid #a7f3d0; border-radius: 14px; padding: 20px; text-align: center; margin: 24px 0;">

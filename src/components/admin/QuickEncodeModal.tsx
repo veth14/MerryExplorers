@@ -521,6 +521,7 @@ export function QuickEncodeModal({ isOpen, onClose, onSuccess, currentAdventure 
         allowDuplicate: allowDuplicateOverride,
         isRenewal: true,
         isNewFamily: false,
+        isPioneer: Boolean(selectedFamily.isPioneer),
         program: selectedProgram,
         classTime: selectedClass,
         parentInfo: {
