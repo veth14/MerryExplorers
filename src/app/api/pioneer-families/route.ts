@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, upcomingPioneerPrices: prices });
     }
 
-    // Per-program prices object: { "curious-explorer": 4295, "creative-explorer": 4820 }
+    // Per-program prices object: { "curious-explorer": 4395, "creative-explorer": 4985 }
     if ("pioneerPrices" in body) {
       const prices = body.pioneerPrices as Record<string, number>;
       for (const v of Object.values(prices)) {

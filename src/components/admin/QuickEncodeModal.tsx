@@ -127,6 +127,8 @@ function fileToReceipt(file: File): Promise<string> {
 
 export function QuickEncodeModal({ isOpen, onClose, onSuccess, currentAdventure }: QuickEncodeModalProps) {
   const [families, setFamilies] = useState<RenewalFamilyOption[]>([]);
+  const [pioneerPrices, setPioneerPrices] = useState<Record<string, number>>({});
+  const [upcomingPioneerPrices, setUpcomingPioneerPrices] = useState<Record<string, number>>({});
   const [loadingFamilies, setLoadingFamilies] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedFamilyId, setSelectedFamilyId] = useState<string>("");
@@ -260,6 +262,19 @@ export function QuickEncodeModal({ isOpen, onClose, onSuccess, currentAdventure 
       })
       .finally(() => {
         if (isMounted) setLoadingFamilies(false);
+      });
+
+    // Quick Encode creates priority renewal registrations, so use the saved
+    // upcoming Pioneer rates, matching the registration API's pricing rules.
+    fetch("/api/pioneer-families", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!isMounted) return;
+        setPioneerPrices(data.pioneerPrices && typeof data.pioneerPrices === "object" ? data.pioneerPrices : {});
+        setUpcomingPioneerPrices(data.upcomingPioneerPrices && typeof data.upcomingPioneerPrices === "object" ? data.upcomingPioneerPrices : {});
+      })
+      .catch((err) => {
+        console.error("[QuickEncodeModal] fetch Pioneer prices error:", err);
       });
 
     // Fetch live slot counts
@@ -426,17 +441,15 @@ export function QuickEncodeModal({ isOpen, onClose, onSuccess, currentAdventure 
 
   // Calculate pricing
   const isPioneer = Boolean(selectedFamily?.isPioneer);
-  const effectiveRate = useMemo(() => {
-    if (!programData) return 0;
-    if (isPioneer && FALLBACK_PIONEER_RATES[selectedProgram]) {
-      return FALLBACK_PIONEER_RATES[selectedProgram];
-    }
-    return programData.rate || 0;
-  }, [programData, isPioneer, selectedProgram]);
-
-  const expectedDownpayment = useMemo(() => {
-    return Math.round(effectiveRate * 0.6);
-  }, [effectiveRate]);
+  const getProgramRate = (programId: string, regularRate: number) => {
+    if (!isPioneer) return regularRate;
+    return Number(upcomingPioneerPrices[programId])
+      || Number(pioneerPrices[programId])
+      || FALLBACK_PIONEER_RATES[programId]
+      || regularRate;
+  };
+  const effectiveRate = programData ? getProgramRate(selectedProgram, programData.rate || 0) : 0;
+  const expectedDownpayment = Math.round(effectiveRate * 0.6);
 
   useEffect(() => {
     if (recordPayment && amountPaid === 0) {
@@ -983,7 +996,7 @@ export function QuickEncodeModal({ isOpen, onClose, onSuccess, currentAdventure 
                       >
                         {Object.entries(PROGRAM_SLOTS).map(([key, prog]) => (
                           <option key={key} value={key}>
-                            {prog.name} (₱{isPioneer && FALLBACK_PIONEER_RATES[key] ? FALLBACK_PIONEER_RATES[key].toLocaleString() : prog.rate.toLocaleString()})
+                            {prog.name} (₱{getProgramRate(key, prog.rate).toLocaleString()})
                           </option>
                         ))}
                       </select>

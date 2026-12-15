@@ -14,8 +14,8 @@ export const RESERVATION_RATE = 0.6;
 export const WEEKLY_INTEREST_RATE = 0.04;
 export const BALANCE_DUE_SESSION = 6;
 export const FALLBACK_PIONEER_RATES: Record<string, number> = {
-    "creative-explorer": 4820,
-    "curious-explorer": 4295,
+    "creative-explorer": 4985,
+    "curious-explorer": 4395,
 };
 
 // Class days per program. The PROGRAM decides the schedule, so it is the same for every student.

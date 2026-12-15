@@ -8,6 +8,7 @@ import { AppShell } from "@/components/app-shell";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { useAuth } from "@/lib/auth-context";
 import { PROGRAM_SLOTS, UNIFORM_KIT } from "@/data/landing";
+import { FALLBACK_PIONEER_RATES } from "@/lib/payment-terms";
 import { QuickEncodeModal } from "@/components/admin/QuickEncodeModal";
 import { ManualRegistrationModal } from "@/components/admin/ManualRegistrationModal";
 import { UploadReceiptModal } from "@/components/admin/UploadReceiptModal";
@@ -423,7 +424,7 @@ function DetailModal({
   // Calculate true remaining balance for the whole program
   const programDetails = PROGRAM_SLOTS[reg.program as keyof typeof PROGRAM_SLOTS];
   const isPioneer = Boolean(reg.isPioneer);
-  const effectiveProgramRate = reg.customRate || (isPioneer && reg.program === "creative-explorer" ? 4820 : (isPioneer && reg.program === "curious-explorer" ? 4295 : (programDetails ? programDetails.rate : 0)));
+  const effectiveProgramRate = reg.customRate || (isPioneer ? FALLBACK_PIONEER_RATES[reg.program] : 0) || (programDetails ? programDetails.rate : 0);
   const totalCost = effectiveProgramRate > 0 ? effectiveProgramRate + (!isPioneer && reg.uniformOrdered ? UNIFORM_KIT.price : 0) : null;
   const totalPaid = Number(reg.amountPaid) || 0;
   const prevAdventureBal = typeof reg.previousAdventureBalance === "number" ? reg.previousAdventureBalance : 0;
