@@ -37,6 +37,7 @@ export interface FamilyClaimInfo {
   matchedRegistrationId: string | null;
   matchedChildName: string | null;
   matchedParentName: string | null;
+  parentNameAttendeeIds?: string[];
   program?: string | null;
 }
 

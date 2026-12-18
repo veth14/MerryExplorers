@@ -191,17 +191,108 @@ export async function POST(request: Request) {
     };
     if (parentInfo.name) {
       eventPassUpdateStage.attendees = {
-        $map: {
-          input: { $ifNull: ["$attendees", []] },
-          as: "attendee",
+        $let: {
+          vars: {
+            previousParentName: {
+              $toLower: {
+                $trim: {
+                  input: { $toString: { $ifNull: ["$familyClaim.matchedParentName", ""] } },
+                },
+              },
+            },
+          },
           in: {
-            $cond: [
-              { $eq: ["$$attendee.role", "guardian"] },
-              { $mergeObjects: ["$$attendee", { fullName: parentInfo.name }] },
-              "$$attendee",
-            ],
+            $map: {
+              input: { $ifNull: ["$attendees", []] },
+              as: "attendee",
+              in: {
+                $cond: [
+                  {
+                    $or: [
+                      { $eq: ["$$attendee.role", "guardian"] },
+                      { $in: ["$$attendee.id", { $ifNull: ["$familyClaim.parentNameAttendeeIds", []] }] },
+                      {
+                        $and: [
+                          { $ne: ["$$previousParentName", ""] },
+                          {
+                            $eq: [
+                              {
+                                $toLower: {
+                                  $trim: {
+                                    input: { $toString: { $ifNull: ["$$attendee.fullName", ""] } },
+                                  },
+                                },
+                              },
+                              "$$previousParentName",
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  { $mergeObjects: ["$$attendee", { fullName: parentInfo.name }] },
+                  "$$attendee",
+                ],
+              },
+            },
           },
         },
+      };
+      eventPassUpdateStage["familyClaim.parentNameAttendeeIds"] = {
+        $setUnion: [
+          { $ifNull: ["$familyClaim.parentNameAttendeeIds", []] },
+          {
+            $map: {
+              input: {
+                $filter: {
+                  input: { $ifNull: ["$attendees", []] },
+                  as: "attendee",
+                  cond: {
+                    $or: [
+                      { $eq: ["$$attendee.role", "guardian"] },
+                      {
+                        $and: [
+                          {
+                            $ne: [
+                              {
+                                $toLower: {
+                                  $trim: {
+                                    input: { $toString: { $ifNull: ["$familyClaim.matchedParentName", ""] } },
+                                  },
+                                },
+                              },
+                              "",
+                            ],
+                          },
+                          {
+                            $eq: [
+                              {
+                                $toLower: {
+                                  $trim: {
+                                    input: { $toString: { $ifNull: ["$$attendee.fullName", ""] } },
+                                  },
+                                },
+                              },
+                              {
+                                $toLower: {
+                                  $trim: {
+                                    input: { $toString: { $ifNull: ["$familyClaim.matchedParentName", ""] } },
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+              as: "parentAttendee",
+              in: "$$parentAttendee.id",
+            },
+          },
+        ],
       };
     }
 

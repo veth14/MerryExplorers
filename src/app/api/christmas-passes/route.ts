@@ -312,23 +312,33 @@ export async function GET(request: Request) {
           const parentName = String(parent.name || "").trim();
           const parentEmail = String(parent.email || "").trim();
           const parentPhone = String(parent.phone || "").trim();
+          const previousParentName = String(order.familyClaim?.matchedParentName || "").trim().toLowerCase();
+          const knownParentAttendeeIds = new Set<string>(order.familyClaim?.parentNameAttendeeIds || []);
           const attendees = parentName && Array.isArray(order.attendees)
-            ? order.attendees.map((attendee: any) => attendee.role === "guardian"
-              ? { ...attendee, fullName: parentName }
-              : attendee)
+            ? order.attendees.map((attendee: any) => {
+                const attendeeName = String(attendee.fullName || "").trim().toLowerCase();
+                const isParentAttendee = attendee.role === "guardian"
+                  || knownParentAttendeeIds.has(String(attendee.id || ""))
+                  || Boolean(previousParentName && attendeeName === previousParentName);
+                if (isParentAttendee && attendee.id) knownParentAttendeeIds.add(String(attendee.id));
+                return isParentAttendee ? { ...attendee, fullName: parentName } : attendee;
+              })
             : order.attendees;
+          const parentNameAttendeeIds = [...knownParentAttendeeIds];
           const changed =
             (parentName && order.familyClaim?.matchedParentName !== parentName) ||
             (parentEmail && order.buyerEmail !== parentEmail) ||
             (parentPhone && order.buyerContactNumber !== parentPhone) ||
-            (parentName && JSON.stringify(order.attendees) !== JSON.stringify(attendees));
+            (parentName && JSON.stringify(order.attendees) !== JSON.stringify(attendees)) ||
+            (parentName && JSON.stringify(order.familyClaim?.parentNameAttendeeIds || []) !== JSON.stringify(parentNameAttendeeIds));
           if (!changed) continue;
 
           const set: Record<string, unknown> = { updatedAt: new Date() };
           if (parentName) {
             set["familyClaim.matchedParentName"] = parentName;
+            set["familyClaim.parentNameAttendeeIds"] = parentNameAttendeeIds;
             set.attendees = attendees;
-            order.familyClaim = { ...order.familyClaim, matchedParentName: parentName };
+            order.familyClaim = { ...order.familyClaim, matchedParentName: parentName, parentNameAttendeeIds };
             order.attendees = attendees;
           }
           if (parentEmail) {
@@ -733,6 +743,11 @@ export async function POST(request: Request) {
 
       const studentAttendee = parsedAttendees.find((a) => a.role === "student");
       const guardianAttendee = parsedAttendees.find((a) => a.role === "guardian");
+      const matchedParentName = String(body.familyClaim?.matchedParentName || guardianAttendee?.fullName || "").trim();
+      const parentNameKey = matchedParentName.toLowerCase();
+      const parentNameAttendeeIds = attendeesDocs
+        .filter((attendee) => attendee.role === "guardian" || (parentNameKey && attendee.fullName.trim().toLowerCase() === parentNameKey))
+        .map((attendee) => attendee.id);
       const claimProgram =
         body.familyClaim?.program ||
         (complimentarySource === "ballet"
@@ -774,7 +789,8 @@ export async function POST(request: Request) {
           lookupChildInput: null,
           matchedRegistrationId: body.familyClaim?.matchedRegistrationId || null,
           matchedChildName: body.familyClaim?.matchedChildName || studentAttendee?.fullName || null,
-          matchedParentName: body.familyClaim?.matchedParentName || guardianAttendee?.fullName || null,
+          matchedParentName: matchedParentName || null,
+          parentNameAttendeeIds,
           program: claimProgram,
         },
         acknowledgementAccepted: true,
@@ -1089,6 +1105,11 @@ export async function POST(request: Request) {
       checkedInAt: null,
       checkedInBy: null,
     }));
+    const matchedParentName = String(familyMatch.matchedParentName || "").trim();
+    const parentNameKey = matchedParentName.toLowerCase();
+    const parentNameAttendeeIds = parentNameKey
+      ? attendeesDocs.filter((attendee) => attendee.fullName.trim().toLowerCase() === parentNameKey).map((attendee) => attendee.id)
+      : [];
 
     const newOrder = {
       eventKey: CHRISTMAS_EVENT_KEY,
@@ -1111,7 +1132,8 @@ export async function POST(request: Request) {
         lookupChildInput: typeof lookupChildName === "string" && lookupChildName.trim() ? lookupChildName.trim() : null,
         matchedRegistrationId: familyMatch.matchedRegistrationId,
         matchedChildName: familyMatch.matchedChildName,
-        matchedParentName: familyMatch.matchedParentName,
+        matchedParentName: matchedParentName || null,
+        parentNameAttendeeIds,
       },
       acknowledgementAccepted: true,
       confirmationEmailSent: false,
